@@ -1,18 +1,23 @@
-# Verificación v0.2
+# Verificación v0.2.1
 Ejecutar desde la carpeta del proyecto, en un entorno con Python 3.10+ y las dependencias de requirements.txt más httpx:
 ```
 python -m pip install -r requirements.txt httpx
-python -m unittest -v test_core test_planning
+python -m unittest -v test_core test_planning test_edits
 ```
 En Windows, después de iniciar la aplicación una vez, se puede utilizar `.venv\Scripts\python.exe` en vez de `python`. Las pruebas crean bases temporales y no utilizan data/hogar.sqlite3.
 
-Resultados de desarrollo (Linux, Python 3.12): 6 pruebas aprobadas.
+Resultados de desarrollo (Linux, Python 3.12): 11 pruebas aprobadas.
 - Flujo original: cuentas, privacidad, aportaciones, CSV, saldos, CSRF, anulación, sesiones.
 - Migración aditiva desde el esquema v0.1: igualdad de filas de las seis tablas originales, respaldo previo verificado, versión y segunda ejecución sin respaldo adicional.
 - Calendario, ausencia de débito automático, validación de vencimiento, confirmación concurrente, coincidencia CSV con descripción distinta, reversión por anulación.
 - Vinculación sin nuevo cargo, importe variable, privacidad y cuenta enmascarada, autenticación, prohibición de reutilizar movimiento, aportaciones.
 - Finalización, conservación de atrasos, validación de ámbito.
 - Frecuencias y fecha anclada al día original, transición de año y 29 de febrero.
+- Edición de regla completa, versión futura y conservación de importes previstos pagados.
+- Corrección de pagos en el mismo movimiento, cambios de cuenta y financiación, control de acceso y auditoría.
+- Vencimientos desplazados entre meses, omisión y restablecimiento.
+- Pausa/reactivación, archivo/restauración, privacidad, edición de cuentas y movimientos ordinarios.
+- Migración de v0.2 con respaldo previo y conservación de todas las filas, incluyendo pagos vinculados.
 - Comprobación sintáctica JavaScript y prueba básica de renderizado de funciones de calendario, reglas e indicadores con Node.
 
 Limitación: el ejecutable Chromium no estaba instalado completamente en el entorno, por lo que la prueba end-to-end real del navegador no pudo ejecutarse. No se ha validado todavía el arranque con los archivos .bat ni el diseño visual en una PC Windows 11. Antes de introducir datos reales, prueba ambos perfiles y realiza una copia de seguridad.

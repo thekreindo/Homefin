@@ -1,13 +1,13 @@
-# Hogar Local · v0.2
-Segunda versión funcional experimental, para uso en **la misma PC con Windows 11**. Sin servidor externo, sin Docker, sin conexión bancaria, sin servicios de IA. No requiere pago mensual por software; PC y electricidad ya existentes no se contabilizan.
+# Hogar Local · v0.2.1
+Versión de correcciones funcional experimental, para uso en **la misma PC con Windows 11**. Sin servidor externo, sin Docker, sin conexión bancaria, sin servicios de IA. No requiere pago mensual por software; PC y electricidad ya existentes no se contabilizan.
 
-## Actualizar desde v0.1 (sin perder tus datos)
-1. Cierra Hogar Local v0.1 con Ctrl+C en su consola. Ejecuta Crear_Respaldo.bat antes de cerrar la carpeta anterior si aún no tienes un respaldo reciente.
-2. Conserva intacta la carpeta v0.1 y su carpeta data. Extrae por completo el nuevo ZIP en una carpeta **diferente**, privada.
-3. Copia la carpeta data de la versión anterior dentro de la carpeta hogar_local de v0.2 (debe quedar data/hogar.sqlite3 junto a app.py). Si usas HOGAR_DATA, conserva esa configuración y toma un respaldo de la base antes de iniciar.
-4. Ejecuta Iniciar_Hogar.bat de la nueva carpeta. Al abrir una base v0.1, crea primero una copia verificada en data/respaldos/antes-v02-*.sqlite3 y agrega tablas de planificación. No borra ni reemplaza usuarios, cuentas, movimientos, sesiones, preferencias o auditoría.
+## Actualizar desde v0.1 o v0.2 (sin perder tus datos)
+1. Cierra Hogar Local v0.1/v0.2 con Ctrl+C en su consola. Ejecuta Crear_Respaldo.bat antes de cerrar la carpeta anterior si aún no tienes un respaldo reciente.
+2. Conserva intacta la carpeta anterior y su carpeta data. Extrae por completo el nuevo ZIP en una carpeta **diferente**, privada.
+3. Copia la carpeta data de la versión anterior dentro de la carpeta de v0.2.1 (hogar_local o Homefin) (debe quedar data/hogar.sqlite3 junto a app.py). Si usas HOGAR_DATA, conserva esa configuración y toma un respaldo de la base antes de iniciar.
+4. Ejecuta Iniciar_Hogar.bat de la nueva carpeta. Al abrir una base v0.1 o v0.2, crea primero una copia verificada en data/respaldos/antes-v021-*.sqlite3 y migra el esquema a la versión 3. Conserva los pagos vinculados y añade sus datos previstos históricos. No borra ni reemplaza usuarios, cuentas, movimientos, sesiones, preferencias o auditoría.
 5. Inicia sesión con las contraseñas anteriores; confirma saldos, perfiles, cartuchos y financiación de pareja. No vuelvas a crear perfiles si ya existían. No uses ambas versiones simultáneamente sobre la misma base.
-6. Si debes regresar a v0.1, conserva toda la base v0.2 por separado y restaura el respaldo previo a la migración en la carpeta antigua: los cambios realizados después de actualizar no estarán incluidos. Nunca abras directamente con v0.1 una base que ya use gastos recurrentes.
+6. Si debes regresar a v0.1 o v0.2, conserva toda la base v0.2.1 por separado y restaura el respaldo previo a la migración en la carpeta antigua: los cambios realizados después de actualizar no estarán incluidos. Nunca abras directamente con una versión anterior la base migrada de v0.2.1.
 
 ## Inicio
 1. Instala Python 3.10 o superior (se recomienda una versión reciente compatible) si no lo tienes, desde https://www.python.org/downloads/windows/. En el instalador activa la opción de incluir Python en PATH si está disponible.
@@ -37,10 +37,21 @@ Consulta GUIA_DE_USO.md para el recorrido paso a paso.
 - Calendario: consulta el mes con las flechas y el ámbito Hogar/Personal. Muestra programados, próximos, vencidos y pagados. Los avisos son visuales dentro de la aplicación; no hay notificaciones de Windows, correo, ni procesos en segundo plano.
 - Los vencimientos proyectados y atrasados no modifican saldos. Al confirmar un pago se crea un gasto o se vincula un movimiento existente con fecha y cuenta autorizadas. El importe real puede diferir del previsto. Una regla de ámbito hogar puede pagarse desde una cuenta personal propia o una común.
 - El servidor impide confirmar dos veces el mismo vencimiento o vincular un movimiento a dos vencimientos. Una coincidencia por cuenta, fecha e importe se señala como posible duplicado (no puede identificar de forma inequívoca gastos reales distintos o cobros con fechas diferentes). Revisa antes de autorizar duplicados. Un gasto registrado en un ámbito incorrecto debe anularse y registrarse correctamente antes de vincularlo.
-- Anular un movimiento vinculado vuelve a abrir el vencimiento. Solo el creador del movimiento puede anularlo; el creador de la regla puede finalizarla. Para cambiar las condiciones futuras, finaliza la regla y crea otra a partir de la fecha deseada. No se pueden quitar retroactivamente vencimientos pasados ni cancelar un vencimiento ya pagado mediante Finalizar.
+- Anular un movimiento vinculado vuelve a abrir el vencimiento. Solo el creador del movimiento puede anularlo; el creador de la regla puede finalizarla. Para corregir condiciones futuras, usa Acciones → Editar regla → Desde una fecha. No se pueden quitar retroactivamente vencimientos pasados ni cancelar un vencimiento ya pagado mediante Finalizar.
 - Inicio muestra compromisos pendientes del mes seleccionado y atrasados de meses anteriores. La comparación con liquidez es orientativa, no presupuesto ni saldo libre real: incluye compromisos cuyo pago puede salir de otras cuentas, y no incluye deudas, reservas ni gastos sin programar.
 - Las aportaciones proporcionales siguen basadas en movimientos reales, nunca en previsiones. La confirmación desde una cuenta personal de un gasto común actualiza la financiación neta; desde una cuenta común no la duplica.
 - No cambia el sistema de privacidad, acceso local, cartuchos ni el tratamiento de tarjetas de crédito. Las reglas personales solo se muestran a su creador; las comunes se comparten y la cuenta personal ajena se enmascara.
+
+## Nuevo en v0.2.1: corregir y administrar sin duplicar
+- En Recurrentes, abre **Acciones → Editar regla**. Todos los vencimientos no pagados aplica los nuevos datos generales sin tocar los pagos históricos ni las excepciones individuales. Si ya hay pagos o excepciones, los cambios de fecha, frecuencia o ámbito requieren **Desde una fecha**: elige hoy o una fecha futura de corte y el primer nuevo vencimiento. Se conserva la regla anterior y se crea una nueva desde esa fecha. Si hay pagos adelantados o excepciones desde el corte, el sistema solicita elegir otra fecha o restablecer esas excepciones.
+- En el detalle mensual, **Editar** cambia solamente el nombre, importe previsto, fecha, categoría o cuenta habitual de ese vencimiento. La fecha original queda como identidad interna; el calendario muestra la fecha corregida. No se permiten dos vencimientos de la misma regla en una misma fecha.
+- **Omitir** excluye un vencimiento sin crear cargo. **Restablecer** elimina la excepción y vuelve a los datos de la regla.
+- **Pausar** suspende las obligaciones desde hoy; **Reactivar** continúa desde hoy sin generar atrasos en el intervalo pausado. Los pagos existentes se conservan y los atrasos anteriores a la pausa siguen pendientes.
+- **Eliminar / archivar** oculta los vencimientos sin pagar y conserva todos los datos, incluso si no hay pagos. **Restaurar** vuelve a mostrar los pendientes, incluidos atrasos. **Duplicar** abre una copia editable con nombre y fecha inicial nuevos; confirma que es una obligación distinta. **Historial de pagos** incluye los pagos vigentes y anulados desde esta actualización.
+- **Editar pago** (Calendario o Movimientos) corrige el gasto original en lugar de crear uno nuevo. El importe previsto histórico y el vínculo permanecen. Se recalculan los saldos y aportaciones desde los movimientos corregidos. Un pago vinculado debe seguir siendo un gasto del mismo ámbito y no puede tener fecha futura. Solo el creador del movimiento puede corregirlo, aunque lo haya vinculado la otra persona.
+- Movimientos ordinarios: el creador puede cambiar fecha, tipo, importe, descripción, categoría, cuentas y ámbito autorizado, con prevención de coincidencias. En Cuentas puedes modificar nombre y tipo; no se cambian el saldo inicial, ámbito o fecha base mediante esta acción, para evitar inconsistencias retroactivas.
+- Las correcciones guardan estado anterior/posterior en SQLite (edit_history) y eventos en auditoría, sin exponer la información personal de la pareja. La base y los respaldos siguen siendo locales. La migración guarda la información prevista disponible en v0.2; no puede reconstruir estados históricos que nunca se registraron.
+- Para actualizar mediante Git, cierra la aplicación y respalda data antes de ejecutar git pull. No publiques bases SQLite, respaldos, estados de cuenta o exportaciones. El repositorio puede ser público.
 
 ## CSV
 Usa el archivo Ejemplo_Importacion.csv como referencia, no lo registres en una cuenta con datos reales. Configura una cuenta con fecha inicial igual o anterior al CSV. Los campos son:
@@ -55,13 +66,13 @@ Conserva tu estado original, prepara una copia normalizada, selecciona la cuenta
 - Guardar la carpeta en una cuenta de Windows protegida, utilizar cifrado de disco si lo tienes habilitado, no compartir el archivo SQLite ni las copias. No registrar datos bancarios reales hasta haber probado la aplicación con registros de ejemplo. Los datos no se envían a servicios externos.
 - El servidor utiliza autenticación, solicitudes mutantes con origen/CSRF, sesión de 12 horas, contraseñas con PBKDF2 y validación de ámbito; son medidas iniciales, no una auditoría de seguridad ni un sistema apto para publicación.
 - Ejecuta **Crear_Respaldo.bat** para generar una copia de SQLite consistente en data/respaldos. Guarda una copia en medio seguro separado. Los respaldos contienen toda la información: restringe su acceso.
-- Para restaurar, detén el servidor, conserva una copia de la base actual y sustituye data/hogar.sqlite3 con el respaldo. No elimines los archivos existentes sin comprobar primero la restauración en una carpeta de prueba. No hay interfaz de restauración en v0.2.
+- Para restaurar, detén el servidor, conserva una copia de la base actual y sustituye data/hogar.sqlite3 con el respaldo. No elimines los archivos existentes sin comprobar primero la restauración en una carpeta de prueba. No hay interfaz de restauración en v0.2.1.
 - Si quieres reiniciar datos de prueba, detén el servidor y renombra la carpeta data a data-prueba. No borres una base que contenga información que necesites.
 
 ## Código y evolución
 - app.py: API FastAPI, autenticación, persistencia SQLite, reglas de negocio e importación.
 - static/: interfaz responsive, estilos y cartuchos.
-- test_core.py y test_planning.py: pruebas HTTP, migración con esquema original y concurrencia con bases temporales. Ejecuta `python -m unittest -v test_core test_planning`. Requiere httpx para ejecución (instalar en entorno de desarrollo); no toca los datos habituales.
+- test_core.py, test_planning.py y test_edits.py: pruebas HTTP, migración con esquema original y concurrencia con bases temporales. Ejecuta `python -m unittest -v test_core test_planning test_edits`. Requiere httpx para ejecución (instalar en entorno de desarrollo); no toca los datos habituales.
 - requirements.txt: dependencias. Pruebas de servidor realizadas en Linux con Python 3.12, no se ejecutó el instalador real de Windows; la disponibilidad de las versiones en el equipo del usuario debe confirmarse.
 - SQLite sustituye temporalmente PostgreSQL para evitar instalar un servidor de base de datos. Migrar al homelab requerirá planificar la transferencia de datos, revisar la autenticación, realizar migraciones de esquema, HTTPS, respaldos, control de acceso y pruebas en Windows/red. API y frontend están separados para facilitarlo.
 - Siguientes prioridades: deudas y tarjetas/MSI, reglas de compensación versionadas/conciliación, metas/patrimonio, importadores por bancos, presupuestos/proyecciones avanzadas, dashboards personalizables, notificaciones fuera de la app y análisis IA bajo autorización.

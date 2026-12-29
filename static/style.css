@@ -49,3 +49,9 @@ button.primary{background:var(--accent-fill);border-color:var(--accent-fill);col
 .recurring-rule{flex-wrap:wrap}
 .recurring-rule .grow{min-width:140px}
 @media(max-width:620px){.planning-metrics{grid-template-columns:1fr}.planning-metrics div{border-bottom:1px solid var(--line);padding-bottom:9px}.calendar-cell{min-height:90px}}
+
+.plan-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;min-width:140px}
+.rule-actions{font:inherit;color:var(--ink);border:1px solid var(--line);background:var(--panel);padding:8px;border-radius:8px;max-width:100%}
+.status-tag.skipped,.status-tag.paused{border:1px solid var(--line);color:var(--dim)}
+.calendar-event.skipped,.calendar-event.paused{opacity:.75;border-left-style:dashed}
+.history-small{display:block;color:var(--dim)}

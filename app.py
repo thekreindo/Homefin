@@ -1,4 +1,4 @@
-"""Hogar Local v0.2. Local-only HTTP application. Never expose to the Internet."""
+"""Hogar Local v0.2.1. Local-only HTTP application. Never expose to the Internet."""
 from __future__ import annotations
 import csv, hashlib, hmac, io, json, os, re, secrets, sqlite3, time
 from datetime import date, datetime, timedelta
@@ -31,9 +31,9 @@ def conn():
 def initialize():
     with conn() as c:
         version=c.execute("PRAGMA user_version").fetchone()[0]
-        if version>2:raise RuntimeError("La base pertenece a una versión posterior.")
-        if version<2 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
-            dest=DATA/"respaldos"/("antes-v02-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
+        if version>3:raise RuntimeError("La base pertenece a una versión posterior.")
+        if version<3 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+            dest=DATA/"respaldos"/("antes-v021-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
             dest.parent.mkdir(parents=True,exist_ok=True)
             with sqlite3.connect(dest) as backup:
                 c.backup(backup)
@@ -50,9 +50,19 @@ def initialize():
         CREATE TABLE IF NOT EXISTS recurring(id INTEGER PRIMARY KEY,created_by INTEGER NOT NULL REFERENCES users(id),name TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),variable INTEGER NOT NULL CHECK(variable IN (0,1)),frequency TEXT NOT NULL CHECK(frequency IN ('weekly','fortnightly','monthly','bimonthly','quarterly','yearly')),start_date TEXT NOT NULL,end_date TEXT,category TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('personal','shared')),account_id INTEGER NOT NULL REFERENCES accounts(id),reminder_days INTEGER NOT NULL CHECK(reminder_days BETWEEN 0 AND 30));
         CREATE TABLE IF NOT EXISTS recurring_payments(rule_id INTEGER NOT NULL REFERENCES recurring(id),due_date TEXT NOT NULL,transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id),PRIMARY KEY(rule_id,due_date));
         CREATE INDEX IF NOT EXISTS ix_recurring_scope ON recurring(scope,created_by);
-        PRAGMA user_version=2;
-        COMMIT;
+        CREATE TABLE IF NOT EXISTS recurring_control(rule_id INTEGER PRIMARY KEY REFERENCES recurring(id),archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)));
+        CREATE TABLE IF NOT EXISTS recurring_pauses(id INTEGER PRIMARY KEY,rule_id INTEGER NOT NULL REFERENCES recurring(id),start_date TEXT NOT NULL,end_date TEXT);
+        CREATE UNIQUE INDEX IF NOT EXISTS ix_open_pause ON recurring_pauses(rule_id) WHERE end_date IS NULL;
+        CREATE TABLE IF NOT EXISTS recurring_overrides(rule_id INTEGER NOT NULL REFERENCES recurring(id),due_date TEXT NOT NULL,effective_date TEXT NOT NULL,name TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),category TEXT NOT NULL,account_id INTEGER NOT NULL REFERENCES accounts(id),skipped INTEGER NOT NULL DEFAULT 0 CHECK(skipped IN (0,1)),PRIMARY KEY(rule_id,due_date));
+        CREATE TABLE IF NOT EXISTS recurring_paid_snapshot(transaction_id INTEGER PRIMARY KEY REFERENCES transactions(id),rule_id INTEGER NOT NULL REFERENCES recurring(id),due_date TEXT NOT NULL,effective_date TEXT NOT NULL,details TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS edit_history(id INTEGER PRIMARY KEY,actor INTEGER NOT NULL REFERENCES users(id),event TEXT NOT NULL,ref_id INTEGER NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         """)
+        for r in c.execute("""SELECT p.transaction_id,p.rule_id,p.due_date,r.name,r.amount,r.category,r.account_id,r.variable,r.frequency,r.reminder_days
+            FROM recurring_payments p JOIN recurring r ON r.id=p.rule_id LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id WHERE s.transaction_id IS NULL""").fetchall():
+            details={k:r[k] for k in ("name","amount","category","account_id","variable","frequency","reminder_days")}
+            c.execute("INSERT INTO recurring_paid_snapshot VALUES(?,?,?,?,?)",(r["transaction_id"],r["rule_id"],r["due_date"],r["due_date"],json.dumps(details,ensure_ascii=False)))
+        c.execute("PRAGMA user_version=3")
+        c.execute("COMMIT")
 initialize()
 
 @APP.middleware("http")
@@ -244,6 +254,8 @@ def void_movement(id:int,request:Request):
         c.execute("BEGIN IMMEDIATE")
         cur=c.execute("UPDATE transactions SET voided=1 WHERE id=? AND created_by=? AND voided=0",(id,u["id"]))
         if not cur.rowcount:error("Movimiento no disponible",404)
+        link=c.execute("SELECT * FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
+        if link:record_edit(c,u["id"],"unlink_voided_payment",id,dict(link),{})
         c.execute("DELETE FROM recurring_payments WHERE transaction_id=?",(id,))
         remember(c,u["id"],"void_transaction",id)
     return {"ok":True}
@@ -363,18 +375,18 @@ def scope_ok(scope):
     return scope
 
 def visible_rules(c,uid,scope):
-    return c.execute("""SELECT r.*,a.owner account_owner,a.name account_name FROM recurring r
+    return c.execute("""SELECT r.*,a.owner account_owner,a.name account_name,COALESCE((SELECT archived FROM recurring_control WHERE rule_id=r.id),0) archived,EXISTS(SELECT 1 FROM recurring_pauses WHERE rule_id=r.id AND end_date IS NULL) paused FROM recurring r
         JOIN accounts a ON a.id=r.account_id WHERE r.scope=? AND (r.scope='shared' OR r.created_by=?)
         ORDER BY r.name,r.id""",(scope,uid)).fetchall()
 
 def get_rule(c,uid,id):
-    r=c.execute("""SELECT r.*,a.owner account_owner,a.name account_name FROM recurring r
+    r=c.execute("""SELECT r.*,a.owner account_owner,a.name account_name,COALESCE((SELECT archived FROM recurring_control WHERE rule_id=r.id),0) archived,EXISTS(SELECT 1 FROM recurring_pauses WHERE rule_id=r.id AND end_date IS NULL) paused FROM recurring r
         JOIN accounts a ON a.id=r.account_id WHERE r.id=? AND (r.scope='shared' OR r.created_by=?)""",(id,uid)).fetchone()
     if not r:error("Compromiso no disponible",404)
     return r
 
 def public_rule(r,uid):
-    result={k:r[k] for k in ("id","created_by","name","amount","variable","frequency","start_date","end_date","category","scope","reminder_days")}
+    result={k:r[k] for k in ("id","created_by","name","amount","variable","frequency","start_date","end_date","category","scope","reminder_days","archived","paused")}
     allowed=r["account_owner"] in (None,uid)
     return result|{"account_id":r["account_id"] if allowed else None,"account_name":r["account_name"] if allowed else "Cuenta personal de la pareja"}
 
@@ -388,32 +400,58 @@ def recurring_duplicate(c,t):
         WHERE t.voided=0 AND t.account_id=? AND t.date=? AND t.amount=? LIMIT 1""",
         (t["account_id"],t["date"],t["amount"])).fetchone() is not None
 
+def recurrence_details(r):
+    return {k:r[k] for k in ("name","amount","category","account_id","variable","frequency","reminder_days")}
+
+def effective_occurrence(c,r,due):
+    details=recurrence_details(r)
+    override=c.execute("SELECT * FROM recurring_overrides WHERE rule_id=? AND due_date=?",(r["id"],due)).fetchone()
+    effective=due
+    if override:
+        details.update({k:override[k] for k in ("name","amount","category","account_id")})
+        effective=override["effective_date"]
+    paused=c.execute("SELECT 1 FROM recurring_pauses WHERE rule_id=? AND start_date<=? AND (end_date IS NULL OR end_date>?)",(r["id"],effective,effective)).fetchone()
+    return details,effective,bool(override and override["skipped"]),bool(paused)
+
 def schedule(c,uid,scope,month):
     first,last=month_bounds(month)
     now=date.today()
     rows=[];overdue=[]
     rules=visible_rules(c,uid,scope)
-    paid={(p["rule_id"],p["due_date"]):p for p in c.execute("""SELECT p.*,t.date paid_date,t.amount paid_amount,t.created_by,t.account_id,a.owner account_owner,a.name account_name
+    paid={(p["rule_id"],p["due_date"]):p for p in c.execute("""SELECT p.*,t.date paid_date,t.amount paid_amount,t.created_by paid_by,t.account_id,a.owner account_owner,a.name account_name,s.effective_date,s.details
         FROM recurring_payments p JOIN recurring r ON r.id=p.rule_id JOIN transactions t ON t.id=p.transaction_id JOIN accounts a ON a.id=t.account_id
-        WHERE r.scope=? AND (r.scope='shared' OR r.created_by=?) AND t.voided=0 AND p.due_date<=?""",(scope,uid,last.isoformat()))}
+        LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id
+        WHERE r.scope=? AND (r.scope='shared' OR r.created_by=?) AND t.voided=0""",(scope,uid))}
     for r in rules:
         public=public_rule(r,uid)
-        for d in due_dates(r,date.fromisoformat(r["start_date"]),last):
-            key=(r["id"],d.isoformat());payment=paid.get(key)
-            if d<first and (payment or d>=now):continue
-            state="paid" if payment else "overdue" if d<now else "due" if d<=now+timedelta(days=r["reminder_days"]) else "scheduled"
-            item=public|{"due_date":d.isoformat(),"status":state}
+        # Original due date is the stable identity, even if moved to another month.
+        keys=set(d.isoformat() for d in due_dates(r,date.fromisoformat(r["start_date"]),last))
+        keys.update(p[1] for p in paid if p[0]==r["id"])
+        keys.update(x[0] for x in c.execute("SELECT due_date FROM recurring_overrides WHERE rule_id=? AND effective_date<=?",(r["id"],last.isoformat())))
+        for key in sorted(keys):
+            payment=paid.get((r["id"],key))
+            if not payment and (r["archived"] or not list(due_dates(r,date.fromisoformat(key),date.fromisoformat(key)))):continue
+            details,effective,skipped,paused=effective_occurrence(c,r,key)
+            if payment and payment["details"]:
+                details=json.loads(payment["details"]);effective=payment["effective_date"]
+            d=date.fromisoformat(effective)
+            if d>last:continue
+            state="paid" if payment else "skipped" if skipped else "paused" if paused else "overdue" if d<now else "due" if d<=now+timedelta(days=details["reminder_days"]) else "scheduled"
+            if d<first and (state!="overdue"):continue
+            item=public|{k:v for k,v in details.items() if k!="account_id"}|{"due_date":key,"effective_date":effective,"status":state,"overridden":bool(c.execute("SELECT 1 FROM recurring_overrides WHERE rule_id=? AND due_date=?",(r["id"],key)).fetchone())}
+            a=c.execute("SELECT name,owner FROM accounts WHERE id=?",(details["account_id"],)).fetchone()
+            item.update(account_id=details["account_id"] if a["owner"] in (None,uid) else None,account_name=a["name"] if a["owner"] in (None,uid) else "Cuenta personal de la pareja")
             if payment:
-                item.update(paid_date=payment["paid_date"],paid_amount=payment["paid_amount"],transaction_id=payment["transaction_id"],paid_account=payment["account_name"] if payment["account_owner"] in (None,uid) else "Cuenta personal de la pareja")
+                item.update(paid_date=payment["paid_date"],paid_amount=payment["paid_amount"],transaction_id=payment["transaction_id"],paid_by=payment["paid_by"],paid_account=payment["account_name"] if payment["account_owner"] in (None,uid) else "Cuenta personal de la pareja")
             (overdue if d<first else rows).append(item)
-    rows.sort(key=lambda x:(x["due_date"],x["name"]))
-    overdue.sort(key=lambda x:(x["due_date"],x["name"]))
+    rows.sort(key=lambda x:(x["effective_date"],x["name"]))
+    overdue.sort(key=lambda x:(x["effective_date"],x["name"]))
     return {"rules":[public_rule(r,uid) for r in rules],"items":rows,"overdue":overdue}
 
 def planning_totals(c,uid,scope,month):
     if not "2000-01"<=month<="2100-12":return {"pending":0,"overdue_previous":0,"count":0,"reminders":0}
     s=schedule(c,uid,scope,month)
-    pending=[x for x in s["items"] if x["status"]!="paid"]
+    pending=[x for x in s["items"] if x["status"] in {"scheduled","due","overdue"}]
     return {"pending":sum(x["amount"] for x in pending),"overdue_previous":sum(x["amount"] for x in s["overdue"]),"count":len(pending)+len(s["overdue"]),"reminders":sum(x["status"] in {"due","overdue"} for x in pending)+len(s["overdue"])}
 
 @APP.get("/api/recurring")
@@ -439,7 +477,7 @@ def create_recurring(d:dict,request:Request):
         a=read_account(c,d.get("account_id"),uid)
         if a["scope"]=="shared" and scope!="shared":error("Una cuenta común requiere ámbito compartido.")
         if start<a["opening_date"]:error("El inicio es anterior al saldo inicial de la cuenta.")
-        if c.execute("""SELECT 1 FROM recurring WHERE scope=? AND (scope='shared' OR created_by=?) AND account_id=? AND name=? COLLATE NOCASE AND amount=? AND frequency=? AND start_date=? AND (end_date IS NULL OR end_date>=?)""",(scope,uid,a["id"],name,amount,frequency,start,start)).fetchone():error("Ya existe una regla equivalente para esta cuenta y fecha. Usa un nombre distinto si son dos compromisos.",409)
+        if c.execute("""SELECT 1 FROM recurring WHERE scope=? AND (scope='shared' OR created_by=?) AND account_id=? AND name=? COLLATE NOCASE AND amount=? AND frequency=? AND start_date=? AND (end_date IS NULL OR end_date>=?) AND NOT EXISTS(SELECT 1 FROM recurring_control rc WHERE rc.rule_id=recurring.id AND rc.archived=1)""",(scope,uid,a["id"],name,amount,frequency,start,start)).fetchone():error("Ya existe una regla equivalente para esta cuenta y fecha. Usa un nombre distinto si son dos compromisos.",409)
         cur=c.execute("""INSERT INTO recurring(created_by,name,amount,variable,frequency,start_date,end_date,category,scope,account_id,reminder_days)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(uid,name,amount,int(d["variable"]),frequency,start,end,category,scope,a["id"],reminder))
         remember(c,uid,"create_recurring",cur.lastrowid)
@@ -454,16 +492,18 @@ def stop_recurring(id:int,d:dict,request:Request):
     with conn() as c:
         c.execute("BEGIN IMMEDIATE");r=get_rule(c,uid,id)
         if r["created_by"]!=uid:error("Solo el creador puede finalizar el compromiso.",403)
+        if r["archived"]:error("El compromiso está archivado.",409)
         if r["end_date"] and end>=r["end_date"]:error("El compromiso ya finaliza en esa fecha o antes.",409)
-        if c.execute("SELECT 1 FROM recurring_payments WHERE rule_id=? AND due_date>=?",(id,stop)).fetchone():error("Hay un pago confirmado después de la fecha elegida.",409)
-        c.execute("UPDATE recurring SET end_date=? WHERE id=?",(end,id));remember(c,uid,"stop_recurring",id)
+        if c.execute("SELECT 1 FROM recurring_payments p LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id WHERE p.rule_id=? AND (p.due_date>=? OR s.effective_date>=?)",(id,stop,stop)).fetchone():error("Hay un pago confirmado después de la fecha elegida.",409)
+        if c.execute("SELECT 1 FROM recurring_overrides WHERE rule_id=? AND (due_date>=? OR effective_date>=?)",(id,stop,stop)).fetchone():error("Restablece los vencimientos modificados desde esa fecha antes de finalizar.",409)
+        c.execute("UPDATE recurring SET end_date=? WHERE id=?",(end,id));record_edit(c,uid,"stop_recurring",id,dict(r),{"end_date":end})
     return {"ok":True}
 
 @APP.get("/api/recurring/{id}/candidates")
 def recurring_candidates(id:int,request:Request,due_date:str,account_id:int,payment_date:str):
     u=get_user(request);uid=u["id"]
     with conn() as c:
-        r=get_rule(c,uid,id);check_due(r,due_date);read_account(c,account_id,uid);valid_date(payment_date)
+        r=get_rule(c,uid,id);check_payable(c,r,due_date);read_account(c,account_id,uid);valid_date(payment_date)
         return [dict(x) for x in c.execute("""SELECT t.id,t.amount,t.description,t.category,CASE WHEN p.transaction_id IS NULL THEN 0 ELSE 1 END linked
             FROM transactions t LEFT JOIN recurring_payments p ON p.transaction_id=t.id WHERE t.account_id=? AND t.scope=? AND t.date=? AND t.kind='expense' AND t.voided=0 ORDER BY t.id DESC""",(account_id,r["scope"],payment_date))]
 
@@ -471,9 +511,9 @@ def recurring_candidates(id:int,request:Request,due_date:str,account_id:int,paym
 def confirm_recurring(id:int,d:dict,request:Request):
     u=get_user(request,True);uid=u["id"]
     with conn() as c:
-        c.execute("BEGIN IMMEDIATE");r=get_rule(c,uid,id);due=check_due(r,d.get("due_date")).isoformat()
+        c.execute("BEGIN IMMEDIATE");r=get_rule(c,uid,id);due=check_payable(c,r,d.get("due_date"));details,effective,_,_=effective_occurrence(c,r,due)
         if c.execute("SELECT 1 FROM recurring_payments WHERE rule_id=? AND due_date=?",(id,due)).fetchone():error("Este vencimiento ya está pagado.",409)
-        t=check_transaction(c,{"kind":"expense","scope":r["scope"],"category":r["category"],"description":d.get("description",r["name"]),"account_id":d.get("account_id"),"date":d.get("payment_date"),"amount":d.get("amount")},uid)
+        t=check_transaction(c,{"kind":"expense","scope":r["scope"],"category":details["category"],"description":d.get("description",details["name"]),"account_id":d.get("account_id"),"date":d.get("payment_date"),"amount":d.get("amount")},uid)
         if t["date"]>date.today().isoformat():error("Confirma únicamente pagos ya realizados.")
         existing=d.get("transaction_id")
         if existing not in (None,""):
@@ -487,5 +527,185 @@ def confirm_recurring(id:int,d:dict,request:Request):
             duplicate=c.execute("SELECT 1 FROM transactions WHERE account_id=? AND date=? AND amount=? AND kind='expense' AND voided=0",(t["account_id"],t["date"],t["amount"])).fetchone()
             if duplicate and d.get("allow_duplicates") is not True:error("Hay un gasto del mismo importe y fecha. Vincúlalo o confirma que son pagos distintos.",409)
             txid=insert_transaction(c,t,uid,"recurring")
-        c.execute("INSERT INTO recurring_payments VALUES(?,?,?)",(id,due,txid));remember(c,uid,"confirm_recurring",id)
+        c.execute("INSERT INTO recurring_payments VALUES(?,?,?)",(id,due,txid))
+        c.execute("INSERT INTO recurring_paid_snapshot VALUES(?,?,?,?,?)",(txid,id,due,effective,json.dumps(details,ensure_ascii=False)))
+        remember(c,uid,"confirm_recurring",id)
     return {"id":txid,"ok":True}
+
+# Corrections: every mutation is serialized and preserves before/after audit data.
+def record_edit(c,uid,event,id,before,after):
+    remember(c,uid,event,id)
+    c.execute("INSERT INTO edit_history(actor,event,ref_id,before_json,after_json) VALUES(?,?,?,?,?)",
+              (uid,event,id,json.dumps(before,ensure_ascii=False),json.dumps(after,ensure_ascii=False)))
+
+def owned_rule(c,uid,id):
+    r=get_rule(c,uid,id)
+    if r["created_by"]!=uid:error("Solo el creador puede modificar este compromiso.",403)
+    return r
+
+def check_payable(c,r,due):
+    due=check_due(r,due).isoformat()
+    if c.execute("SELECT 1 FROM recurring_payments WHERE rule_id=? AND due_date=?",(r["id"],due)).fetchone():error("Este vencimiento ya está pagado.",409)
+    _,_,skipped,paused=effective_occurrence(c,r,due)
+    if r["archived"] or skipped or paused:error("El vencimiento está omitido, pausado o archivado.",409)
+    return due
+
+def rule_values(c,d,uid):
+    name=text(d.get("name"),80);amount=cents(d.get("amount"),True);category=text(d.get("category"),70)
+    frequency=d.get("frequency");scope=scope_ok(d.get("scope"))
+    if not isinstance(frequency,str) or frequency not in FREQUENCIES:error("Frecuencia inválida")
+    if not isinstance(d.get("variable"),bool):error("Tipo de importe inválido")
+    start=plan_date(d.get("start_date"));end=plan_date(d["end_date"]) if d.get("end_date") else None
+    if end and end<start:error("La finalización debe ser posterior o igual al inicio.")
+    try:
+        reminder=int(d.get("reminder_days",3))
+        if not 0<=reminder<=30:raise ValueError()
+    except (ValueError,TypeError):error("Recordatorio entre 0 y 30 días.")
+    a=read_account(c,d.get("account_id"),uid)
+    if a["scope"]=="shared" and scope!="shared":error("Una cuenta común requiere ámbito compartido.")
+    if start<a["opening_date"]:error("El inicio es anterior al saldo inicial de la cuenta.")
+    return dict(name=name,amount=amount,variable=int(d["variable"]),frequency=frequency,start_date=start,end_date=end,category=category,scope=scope,account_id=a["id"],reminder_days=reminder)
+
+RULE_FIELDS=("name","amount","variable","frequency","start_date","end_date","category","scope","account_id","reminder_days")
+
+def assert_distinct_rule(c,uid,v,exclude):
+    if c.execute("""SELECT 1 FROM recurring WHERE id!=? AND scope=? AND (scope='shared' OR created_by=?) AND account_id=? AND name=? COLLATE NOCASE AND amount=? AND frequency=? AND start_date=?
+                 AND (end_date IS NULL OR end_date>=?) AND NOT EXISTS(SELECT 1 FROM recurring_control rc WHERE rc.rule_id=recurring.id AND rc.archived=1)""",
+                 (exclude,v["scope"],uid,v["account_id"],v["name"],v["amount"],v["frequency"],v["start_date"],v["start_date"])).fetchone():
+        error("Ya existe una regla equivalente.",409)
+
+@APP.put("/api/recurring/{id}")
+def edit_recurring(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"]
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");r=owned_rule(c,uid,id)
+        if r["archived"]:error("El compromiso está archivado.",409)
+        v=rule_values(c,d,uid);mode=d.get("mode")
+        assert_distinct_rule(c,uid,v,id)
+        if mode=="all":
+            # Preserve paid snapshots and keep original identity of historical due dates.
+            history=c.execute("SELECT 1 FROM recurring_paid_snapshot WHERE rule_id=?",(id,)).fetchone()
+            exceptions=c.execute("SELECT 1 FROM recurring_overrides WHERE rule_id=? UNION ALL SELECT 1 FROM recurring_pauses WHERE rule_id=? LIMIT 1",(id,id)).fetchone()
+            changed_anchor=any(v[k]!=r[k] for k in ("start_date","end_date","frequency","scope"))
+            if changed_anchor and (history or exceptions):error("Hay historial o excepciones. Cambia fechas, frecuencia o ámbito mediante «Desde una fecha».",409)
+            c.execute("UPDATE recurring SET "+",".join(k+"=?" for k in RULE_FIELDS)+" WHERE id=?",(*[v[k] for k in RULE_FIELDS],id))
+            record_edit(c,uid,"edit_recurring",id,dict(r),v)
+            return {"id":id}
+        if mode!="future":error("Selecciona el alcance de la edición.")
+        cut=plan_date(d.get("from_date"))
+        if cut<date.today().isoformat():error("Elige hoy o una fecha futura; para un vencimiento pasado usa la edición individual.")
+        if v["start_date"]<cut:error("El primer nuevo vencimiento debe ser igual o posterior a la fecha de cambio.")
+        if r["end_date"] and cut>r["end_date"]:error("La regla ya terminó antes de esa fecha.")
+        if r["paused"]:error("Reactiva primero la regla pausada.",409)
+        if c.execute("""SELECT 1 FROM recurring_payments p LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id
+            WHERE p.rule_id=? AND (p.due_date>=? OR s.effective_date>=?)""",(id,cut,cut)).fetchone():
+            error("Elige una fecha posterior a todos los vencimientos pagados.",409)
+        if c.execute("SELECT 1 FROM recurring_overrides WHERE rule_id=? AND (due_date>=? OR effective_date>=?)",(id,cut,cut)).fetchone():
+            error("Restablece los vencimientos individuales desde esa fecha antes de cambiar la regla.",409)
+        end=(date.fromisoformat(cut)-timedelta(days=1)).isoformat()
+        c.execute("UPDATE recurring SET end_date=? WHERE id=?",(end,id))
+        cur=c.execute("INSERT INTO recurring(created_by,"+",".join(RULE_FIELDS)+") VALUES("+",".join("?" for _ in range(len(RULE_FIELDS)+1))+")",(uid,*[v[k] for k in RULE_FIELDS]))
+        record_edit(c,uid,"split_recurring",id,dict(r),{"end_date":end,"new_rule_id":cur.lastrowid,"new_rule":v})
+        return {"id":cur.lastrowid}
+
+@APP.put("/api/recurring/{id}/occurrence")
+def edit_occurrence(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"]
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");r=owned_rule(c,uid,id);due=check_payable(c,r,d.get("due_date"))
+        before,effective,_,_=effective_occurrence(c,r,due)
+        new_date=plan_date(d.get("effective_date"));name=text(d.get("name"),80);category=text(d.get("category"),70);amount=cents(d.get("amount"),True)
+        a=read_account(c,d.get("account_id"),uid)
+        if a["scope"]=="shared" and r["scope"]!="shared":error("Una cuenta común requiere ámbito compartido.")
+        if new_date<a["opening_date"]:error("La fecha es anterior al saldo inicial de la cuenta.")
+        if new_date!=due and list(due_dates(r,date.fromisoformat(new_date),date.fromisoformat(new_date))):error("La nueva fecha coincide con otro vencimiento de la misma regla.",409)
+        if c.execute("SELECT 1 FROM recurring_overrides WHERE rule_id=? AND due_date!=? AND effective_date=?",(id,due,new_date)).fetchone():error("La nueva fecha coincide con otro vencimiento modificado.",409)
+        c.execute("""INSERT INTO recurring_overrides VALUES(?,?,?,?,?,?,?,0) ON CONFLICT(rule_id,due_date) DO UPDATE SET effective_date=excluded.effective_date,name=excluded.name,amount=excluded.amount,category=excluded.category,account_id=excluded.account_id,skipped=0""",(id,due,new_date,name,amount,category,a["id"]))
+        record_edit(c,uid,"edit_occurrence",id,before|{"due_date":due,"effective_date":effective},{"due_date":due,"effective_date":new_date,"name":name,"amount":amount,"category":category,"account_id":a["id"]})
+    return {"ok":True}
+
+@APP.post("/api/recurring/{id}/occurrence/action")
+def occurrence_action(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"];action=d.get("action")
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");r=owned_rule(c,uid,id);due=check_due(r,d.get("due_date")).isoformat()
+        if r["archived"] or c.execute("SELECT 1 FROM recurring_payments WHERE rule_id=? AND due_date=?",(id,due)).fetchone():error("No se puede modificar un vencimiento pagado o archivado.",409)
+        old=c.execute("SELECT * FROM recurring_overrides WHERE rule_id=? AND due_date=?",(id,due)).fetchone()
+        if action=="reset":
+            if not old:error("No hay modificación que restablecer.",409)
+            c.execute("DELETE FROM recurring_overrides WHERE rule_id=? AND due_date=?",(id,due))
+        elif action=="skip":
+            details,effective,skipped,paused=effective_occurrence(c,r,due)
+            if skipped or paused:error("El vencimiento ya está omitido o pausado.",409)
+            c.execute("""INSERT INTO recurring_overrides VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(rule_id,due_date) DO UPDATE SET skipped=1""",(id,due,effective,details["name"],details["amount"],details["category"],details["account_id"]))
+        else:error("Acción inválida.")
+        record_edit(c,uid,action+"_occurrence",id,dict(old) if old else {"due_date":due},{"due_date":due,"action":action})
+    return {"ok":True}
+
+@APP.post("/api/recurring/{id}/state")
+def recurring_state(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"];action=d.get("action");now=date.today().isoformat()
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");r=owned_rule(c,uid,id)
+        if action=="restore":
+            if not r["archived"]:error("La regla no está archivada.",409)
+            assert_distinct_rule(c,uid,dict(r),id)
+            c.execute("UPDATE recurring_control SET archived=0 WHERE rule_id=?",(id,))
+        elif r["archived"]:error("La regla ya está archivada.",409)
+        elif action=="pause":
+            if r["paused"]:error("Ya está pausada.",409)
+            if r["end_date"] and r["end_date"]<now:error("La regla ya terminó.",409)
+            c.execute("INSERT INTO recurring_pauses(rule_id,start_date) VALUES(?,?)",(id,now))
+        elif action=="resume":
+            if not r["paused"]:error("No está pausada.",409)
+            c.execute("UPDATE recurring_pauses SET end_date=? WHERE rule_id=? AND end_date IS NULL",(now,id))
+        elif action=="archive":
+            c.execute("INSERT INTO recurring_control VALUES(?,1) ON CONFLICT(rule_id) DO UPDATE SET archived=1",(id,))
+        else:error("Acción inválida")
+        record_edit(c,uid,action+"_recurring",id,dict(r),{"action":action,"date":now})
+    return {"ok":True}
+
+@APP.get("/api/recurring/{id}/history")
+def recurring_history(id:int,request:Request):
+    uid=get_user(request)["id"]
+    with conn() as c:
+        get_rule(c,uid,id)
+        return [dict(x) for x in c.execute("""SELECT s.due_date,s.effective_date,t.id transaction_id,t.date,t.amount,t.category,t.description,t.created_by,t.voided,
+            CASE WHEN a.owner IS NULL OR a.owner=? THEN a.name ELSE 'Cuenta personal de la pareja' END account
+            FROM recurring_paid_snapshot s JOIN transactions t ON t.id=s.transaction_id JOIN accounts a ON a.id=t.account_id
+            WHERE s.rule_id=? ORDER BY effective_date DESC,t.id DESC""",(uid,id))]
+
+@APP.put("/api/accounts/{id}")
+def edit_account(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"];name=text(d.get("name"),70);kind=d.get("kind")
+    if not isinstance(kind,str) or kind not in TYPES:error("Tipo inválido.")
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");a=read_account(c,id,uid)
+        c.execute("UPDATE accounts SET name=?,kind=? WHERE id=?",(name,kind,id))
+        record_edit(c,uid,"edit_account",id,dict(a),{"name":name,"kind":kind})
+    return {"ok":True}
+
+@APP.get("/api/movements/{id}")
+def movement_detail(id:int,request:Request):
+    uid=get_user(request)["id"]
+    with conn() as c:
+        t=c.execute("SELECT * FROM transactions WHERE id=? AND created_by=? AND voided=0",(id,uid)).fetchone()
+        if not t:error("Movimiento no disponible",404)
+        return dict(t)|{"linked":bool(c.execute("SELECT 1 FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone())}
+
+@APP.put("/api/movements/{id}")
+def edit_movement(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"]
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        old=c.execute("SELECT * FROM transactions WHERE id=? AND created_by=? AND voided=0",(id,uid)).fetchone()
+        if not old:error("Movimiento no disponible",404)
+        t=check_transaction(c,d,uid)
+        linked=c.execute("SELECT 1 FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
+        if linked and (t["kind"]!="expense" or t["scope"]!=old["scope"] or t["date"]>date.today().isoformat()):error("El pago vinculado debe seguir siendo un gasto del mismo ámbito y fecha no futura.")
+        key=("account_id","date","kind","amount","target_id")
+        if any(t[k]!=old[k] for k in key) and c.execute("SELECT 1 FROM transactions WHERE id!=? AND account_id=? AND date=? AND kind=? AND amount=? AND target_id IS ? AND voided=0",(id,t["account_id"],t["date"],t["kind"],t["amount"],t["target_id"])).fetchone() and d.get("allow_duplicates") is not True:error("Posible duplicado. Revisa los movimientos antes de confirmar.",409)
+        fields=("date","kind","account_id","target_id","amount","category","description","scope")
+        c.execute("UPDATE transactions SET "+",".join(k+"=?" for k in fields)+" WHERE id=?",(*[t[k] for k in fields],id))
+        record_edit(c,uid,"edit_transaction",id,dict(old),t)
+    return {"id":id,"ok":True}

@@ -2,3 +2,13 @@
 data/
 __pycache__/
 *.pyc
+# Datos reales, exportaciones y respaldos: no publicar en GitHub.
+data-*/
+respaldos/
+*.sqlite*
+*.db
+*.db-*
+*.csv
+!Ejemplo_Importacion.csv
+.env
+.env.*

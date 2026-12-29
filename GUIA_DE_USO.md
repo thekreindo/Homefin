@@ -1,7 +1,7 @@
-# Hogar Local v0.2 · Guía de primer uso y uso diario
+# Hogar Local v0.2.1 · Guía de primer uso y uso diario
 
 ## Antes de empezar
-Si ya utilizas v0.1, sigue primero **Actualizar desde v0.1** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
+Si ya utilizas v0.1 o v0.2, sigue primero **Actualizar desde v0.1 o v0.2** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
 
 Practica con información ficticia antes de registrar datos reales. No publiques el servidor ni compartas la base de datos; el administrador de Windows puede leerla.
 
@@ -31,19 +31,28 @@ Elige siempre la próxima fecha real de cobro. Si ya pagaste una factura y quier
 
 Si recibes la advertencia de duplicado, revisa primero los movimientos existentes. La opción para autorizar una coincidencia solo se usa cuando verificaste que realmente son dos gastos distintos. Si un archivo bancario se importa después de confirmar un pago, una coincidencia de cuenta, fecha e importe aparecerá como posible duplicado aun cuando el texto bancario sea distinto. Si la fecha o el importe difieren, tendrás que conciliarlos manualmente antes de importar.
 
-Para corregir un pago erróneo, su creador puede anular el movimiento desde Movimientos. El vencimiento volverá a quedar pendiente automáticamente; vuelve a confirmar o a vincularlo correctamente.
+Para corregir un pago erróneo, pulsa **Editar pago** en Calendario o **Editar** en Movimientos. Introduce los datos reales y aplica. El movimiento conserva su identificador y vínculo: no se duplica el gasto. El importe previsto anterior permanece en el historial. Solo el creador del movimiento puede editarlo. Si el pago nunca ocurrió, anula el movimiento; si la regla está activa, el vencimiento vuelve a quedar pendiente.
 
 ## Calendario e Inicio
 - Programado: aún no está dentro de los días de aviso.
 - Próximo: vence hoy o dentro del plazo de aviso.
 - Vencido: la fecha pasó sin confirmación.
 - Pagado: existe un gasto vigente vinculado.
+- Omitido: excluido individualmente, sin cargo.
+- Pausado: pertenece al intervalo suspendido, sin cargo.
 
 Los pagos se agrupan por vencimiento en Calendario y por fecha real en Movimientos. Los importes variables pendientes son estimaciones.
 El saldo de Inicio es actual (suma todos los movimientos registrados), mientras que los pendientes corresponden al mes seleccionado y los vencidos anteriores. El saldo menos dichos compromisos es una comparación orientativa, no dinero libre garantizado. Una renta pagada desde una cuenta personal, por ejemplo, puede no salir de la cuenta común.
 
-## Cambios de renta, servicios cancelados y nuevos precios
-En Recurrentes, el creador de la regla puede pulsar Finalizar e indicar desde qué fecha dejar de generar vencimientos. Se conservan los anteriores y los pagos realizados. No se puede finalizar retroactivamente ni eliminar vencimientos pagados. Para modificar el importe, frecuencia o cuenta habitual en el futuro, finaliza la regla anterior y crea una nueva que comience en el nuevo vencimiento. Evita superponer las fechas.
+## Corregir renta, servicios y otros recurrentes
+1. En **Recurrentes**, selecciona **Acciones → Editar regla**.
+2. Modifica el nombre, importe, categoría, cuenta habitual, aviso u otros campos. Para errores generales, elige **Todos los vencimientos no pagados**; no se tocarán los pagos confirmados ni los vencimientos personalizados.
+3. Si cambian las condiciones a partir de cierta fecha, selecciona **Desde una fecha**, indica cuándo termina la regla anterior y desde cuándo vence la nueva. Debe ser hoy o una fecha futura y no haber pagos confirmados ni excepciones afectados por el corte.
+4. Si solo te equivocaste en una factura, en el detalle del calendario pulsa **Editar** en su fila. Puedes modificar la fecha, importe, nombre, categoría o cuenta habitual de ese vencimiento. Pulsa **Restablecer** si quieres deshacer la excepción.
+5. Para una factura que no debes pagar, usa **Omitir**. Para un servicio suspendido, usa **Pausar** y después **Reactivar**. Para cancelar definitivamente, **Eliminar / archivar** oculta los pendientes sin borrar datos ni pagos. Puedes restaurarlo si te equivocaste; reaparecerán los pendientes.
+6. **Historial de pagos** muestra movimientos pagados y anulados registrados desde esta versión; los pagos vigentes de v0.2 se conservan al migrar.
+
+En Movimientos ahora también puedes editar gastos, ingresos y transferencias ordinarios. En Cuentas puedes cambiar el nombre y el tipo, pero no el saldo inicial ni el ámbito.
 
 ## Rutina sugerida
 - **Diariamente:** registra los gastos no importados y confirma compromisos pagados. No registres transferencias como gastos.
