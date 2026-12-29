@@ -1,0 +1,73 @@
+# Hogar Local · v0.2
+Segunda versión funcional experimental, para uso en **la misma PC con Windows 11**. Sin servidor externo, sin Docker, sin conexión bancaria, sin servicios de IA. No requiere pago mensual por software; PC y electricidad ya existentes no se contabilizan.
+
+## Actualizar desde v0.1 (sin perder tus datos)
+1. Cierra Hogar Local v0.1 con Ctrl+C en su consola. Ejecuta Crear_Respaldo.bat antes de cerrar la carpeta anterior si aún no tienes un respaldo reciente.
+2. Conserva intacta la carpeta v0.1 y su carpeta data. Extrae por completo el nuevo ZIP en una carpeta **diferente**, privada.
+3. Copia la carpeta data de la versión anterior dentro de la carpeta hogar_local de v0.2 (debe quedar data/hogar.sqlite3 junto a app.py). Si usas HOGAR_DATA, conserva esa configuración y toma un respaldo de la base antes de iniciar.
+4. Ejecuta Iniciar_Hogar.bat de la nueva carpeta. Al abrir una base v0.1, crea primero una copia verificada en data/respaldos/antes-v02-*.sqlite3 y agrega tablas de planificación. No borra ni reemplaza usuarios, cuentas, movimientos, sesiones, preferencias o auditoría.
+5. Inicia sesión con las contraseñas anteriores; confirma saldos, perfiles, cartuchos y financiación de pareja. No vuelvas a crear perfiles si ya existían. No uses ambas versiones simultáneamente sobre la misma base.
+6. Si debes regresar a v0.1, conserva toda la base v0.2 por separado y restaura el respaldo previo a la migración en la carpeta antigua: los cambios realizados después de actualizar no estarán incluidos. Nunca abras directamente con v0.1 una base que ya use gastos recurrentes.
+
+## Inicio
+1. Instala Python 3.10 o superior (se recomienda una versión reciente compatible) si no lo tienes, desde https://www.python.org/downloads/windows/. En el instalador activa la opción de incluir Python en PATH si está disponible.
+2. Extrae TODO el ZIP a una carpeta privada, por ejemplo Documentos\Finanzas del Hogar. Evita una carpeta sincronizada o compartida si contiene datos reales.
+3. Abre **Iniciar_Hogar.bat**. La primera vez crea un entorno virtual y descarga FastAPI/Uvicorn; necesita Internet y puede tardar unos minutos.
+4. Cuando indique que el servidor está iniciado, entra en **http://127.0.0.1:8765** con Firefox, Chrome o Edge. Mantén abierta la consola.
+5. Crea los dos perfiles con contraseñas distintas de 12 caracteres como mínimo. Define los sueldos netos mensuales, sumando las quincenas correspondientes. **Recomendación: prueba primero con datos y contraseñas ficticios.** No existe todavía recuperación de contraseña desde la interfaz.
+6. Inicia sesión. Agrega una cuenta del hogar o personal con saldo inicial y fecha de cobertura. Registra un gasto, ingreso o transferencia. Cierra sesión para usar el otro perfil.
+7. Para parar la aplicación, pulsa Ctrl+C en la consola. Tus datos persisten en **data/hogar.sqlite3**.
+
+El programa escucha exclusivamente en 127.0.0.1. No cambies a 0.0.0.0, no abras puertos en el router y no lo expongas a internet. En la fase homelab habilitaremos acceso remoto autenticado con HTTPS y red privada, después de una revisión técnica. El acceso desde celular/otra computadora todavía no está habilitado. Cuando la PC esté apagada, la aplicación no funcionará.
+
+## Qué funciona
+- Dos usuarios, sesiones y separación de cuentas personales. Movimientos de ámbito hogar visibles para ambos; el nombre de las cuentas personales de la pareja se enmascara. El administrador del equipo puede abrir directamente el archivo SQLite y ver todos los datos: este prototipo no cifra la base de datos ni protege frente al administrador local.
+- Cuentas de efectivo, débito, ahorro y cartera digital, saldo inicial fechado, saldos derivados de movimientos. Tarjetas de crédito/deudas/MSI se incorporarán más adelante (no simularlas con cuentas de débito).
+- Registro de ingresos, gastos y transferencias; las transferencias no incrementan ingresos ni gastos. Transferencias comunes a/desde cuenta personal y gastos comunes directos calculan financiación neta del hogar. Puedes anular únicamente los movimientos que registraste, conservando auditoría.
+- Vista hogar/personal por mes, saldos registrados y gastos por categoría. El saldo de cuenta acumula todos los movimientos registrados, incluso fuera del mes mostrado; no es proyección; el panel de compromisos los muestra por separado. Registra únicamente movimientos ya ocurridos.
+- Proporción de sueldos netos mensuales actuales, objetivo sobre financiación neta registrada y balance provisional. No existe historial de las políticas salariales, presupuesto objetivo ni liquidación entre integrantes; los cambios de sueldo afectan el cálculo de otros meses. Los movimientos comunes pagados con una cuenta personal aparecen en el hogar, no en los gastos personales; sí afectan el saldo de la cuenta personal.
+- Importación básica CSV: normalizado, UTF-8, hasta 1 MB/1000 filas. Revisión previa y posibles duplicados con autorización explícita. Exportación de movimientos autorizados por mes y ámbito. No es todavía un importador de CSV nativo específico de BBVA/Banamex/Revolut/Mercado Pago.
+- Cartuchos Bosque, Océano, Lavanda, Cobre y Grafito, tema automático claro/oscuro, carga y exportación JSON; paleta guardada en perfil. Importes en MXN con centavos. Los módulos avanzados y dashboards configurables aún no están implementados.
+
+## Nuevo: gastos recurrentes y calendario financiero
+Consulta GUIA_DE_USO.md para el recorrido paso a paso.
+
+- Recurrentes: reglas fijas o variables, personales o del hogar, con cuenta habitual, categoría, primer vencimiento, fecha final opcional y aviso previo de 0 a 30 días.
+- Frecuencias: semanal, cada 14 días, mensual, bimestral, trimestral y anual. Cada 14 días **no equivale** a los días 15 y último del mes. El día 29–31 se ajusta al último día de un mes corto y recupera el día original cuando exista; años bisiestos se contemplan.
+- Calendario: consulta el mes con las flechas y el ámbito Hogar/Personal. Muestra programados, próximos, vencidos y pagados. Los avisos son visuales dentro de la aplicación; no hay notificaciones de Windows, correo, ni procesos en segundo plano.
+- Los vencimientos proyectados y atrasados no modifican saldos. Al confirmar un pago se crea un gasto o se vincula un movimiento existente con fecha y cuenta autorizadas. El importe real puede diferir del previsto. Una regla de ámbito hogar puede pagarse desde una cuenta personal propia o una común.
+- El servidor impide confirmar dos veces el mismo vencimiento o vincular un movimiento a dos vencimientos. Una coincidencia por cuenta, fecha e importe se señala como posible duplicado (no puede identificar de forma inequívoca gastos reales distintos o cobros con fechas diferentes). Revisa antes de autorizar duplicados. Un gasto registrado en un ámbito incorrecto debe anularse y registrarse correctamente antes de vincularlo.
+- Anular un movimiento vinculado vuelve a abrir el vencimiento. Solo el creador del movimiento puede anularlo; el creador de la regla puede finalizarla. Para cambiar las condiciones futuras, finaliza la regla y crea otra a partir de la fecha deseada. No se pueden quitar retroactivamente vencimientos pasados ni cancelar un vencimiento ya pagado mediante Finalizar.
+- Inicio muestra compromisos pendientes del mes seleccionado y atrasados de meses anteriores. La comparación con liquidez es orientativa, no presupuesto ni saldo libre real: incluye compromisos cuyo pago puede salir de otras cuentas, y no incluye deudas, reservas ni gastos sin programar.
+- Las aportaciones proporcionales siguen basadas en movimientos reales, nunca en previsiones. La confirmación desde una cuenta personal de un gasto común actualiza la financiación neta; desde una cuenta común no la duplica.
+- No cambia el sistema de privacidad, acceso local, cartuchos ni el tratamiento de tarjetas de crédito. Las reglas personales solo se muestran a su creador; las comunes se comparten y la cuenta personal ajena se enmascara.
+
+## CSV
+Usa el archivo Ejemplo_Importacion.csv como referencia, no lo registres en una cuenta con datos reales. Configura una cuenta con fecha inicial igual o anterior al CSV. Los campos son:
+```
+date,kind,amount,description,category
+2026-12-15,income,12500.00,Sueldo de ejemplo,Sueldo
+2026-12-16,expense,850.00,Supermercado de ejemplo,Alimentación
+```
+Conserva tu estado original, prepara una copia normalizada, selecciona la cuenta y el ámbito, revisa y confirma. Los movimientos con posibles duplicados quedan desmarcados. No incluyas transferencias en esta versión del CSV: regístralas manualmente.
+
+## Protección de datos y respaldos
+- Guardar la carpeta en una cuenta de Windows protegida, utilizar cifrado de disco si lo tienes habilitado, no compartir el archivo SQLite ni las copias. No registrar datos bancarios reales hasta haber probado la aplicación con registros de ejemplo. Los datos no se envían a servicios externos.
+- El servidor utiliza autenticación, solicitudes mutantes con origen/CSRF, sesión de 12 horas, contraseñas con PBKDF2 y validación de ámbito; son medidas iniciales, no una auditoría de seguridad ni un sistema apto para publicación.
+- Ejecuta **Crear_Respaldo.bat** para generar una copia de SQLite consistente en data/respaldos. Guarda una copia en medio seguro separado. Los respaldos contienen toda la información: restringe su acceso.
+- Para restaurar, detén el servidor, conserva una copia de la base actual y sustituye data/hogar.sqlite3 con el respaldo. No elimines los archivos existentes sin comprobar primero la restauración en una carpeta de prueba. No hay interfaz de restauración en v0.2.
+- Si quieres reiniciar datos de prueba, detén el servidor y renombra la carpeta data a data-prueba. No borres una base que contenga información que necesites.
+
+## Código y evolución
+- app.py: API FastAPI, autenticación, persistencia SQLite, reglas de negocio e importación.
+- static/: interfaz responsive, estilos y cartuchos.
+- test_core.py y test_planning.py: pruebas HTTP, migración con esquema original y concurrencia con bases temporales. Ejecuta `python -m unittest -v test_core test_planning`. Requiere httpx para ejecución (instalar en entorno de desarrollo); no toca los datos habituales.
+- requirements.txt: dependencias. Pruebas de servidor realizadas en Linux con Python 3.12, no se ejecutó el instalador real de Windows; la disponibilidad de las versiones en el equipo del usuario debe confirmarse.
+- SQLite sustituye temporalmente PostgreSQL para evitar instalar un servidor de base de datos. Migrar al homelab requerirá planificar la transferencia de datos, revisar la autenticación, realizar migraciones de esquema, HTTPS, respaldos, control de acceso y pruebas en Windows/red. API y frontend están separados para facilitarlo.
+- Siguientes prioridades: deudas y tarjetas/MSI, reglas de compensación versionadas/conciliación, metas/patrimonio, importadores por bancos, presupuestos/proyecciones avanzadas, dashboards personalizables, notificaciones fuera de la app y análisis IA bajo autorización.
+
+## Solución de problemas
+- Si Windows no encuentra Python: abre terminal y prueba `py --version` o `python --version`. Instala Python si falta, abre de nuevo la terminal y repite.
+- Si falla la instalación de dependencias, conserva el error de la consola. No deshabilites seguridad de Windows ni instales desde fuentes desconocidas.
+- Si el puerto 8765 está ocupado, detén primero otro proceso de Hogar Local. No cambies el puerto sin cambiar también las comprobaciones del servidor.
+- Si la interfaz no abre, confirma que la consola sigue ejecutándose y que la URL es http://127.0.0.1:8765 (http, no https).
