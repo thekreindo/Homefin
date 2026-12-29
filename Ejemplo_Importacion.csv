@@ -1,0 +1,4 @@
+date,kind,amount,description,category
+2026-12-15,income,12500.00,Sueldo de ejemplo,Sueldo
+2026-12-16,expense,850.00,Supermercado de ejemplo,Alimentación
+2026-12-17,expense,599.00,Internet de ejemplo,Servicios
