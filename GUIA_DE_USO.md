@@ -1,7 +1,7 @@
-# Hogar Local v0.2.1 · Guía de primer uso y uso diario
+# Hogar Local v0.2.2 · Guía de primer uso y uso diario
 
 ## Antes de empezar
-Si ya utilizas v0.1 o v0.2, sigue primero **Actualizar desde v0.1 o v0.2** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
+Si ya utilizas v0.1, v0.2 o v0.2.1, sigue primero **Actualizar desde v0.1, v0.2 o v0.2.1** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
 
 Practica con información ficticia antes de registrar datos reales. No publiques el servidor ni compartas la base de datos; el administrador de Windows puede leerla.
 
@@ -52,7 +52,15 @@ El saldo de Inicio es actual (suma todos los movimientos registrados), mientras 
 5. Para una factura que no debes pagar, usa **Omitir**. Para un servicio suspendido, usa **Pausar** y después **Reactivar**. Para cancelar definitivamente, **Eliminar / archivar** oculta los pendientes sin borrar datos ni pagos. Puedes restaurarlo si te equivocaste; reaparecerán los pendientes.
 6. **Historial de pagos** muestra movimientos pagados y anulados registrados desde esta versión; los pagos vigentes de v0.2 se conservan al migrar.
 
-En Movimientos ahora también puedes editar gastos, ingresos y transferencias ordinarios. En Cuentas puedes cambiar el nombre y el tipo, pero no el saldo inicial ni el ámbito.
+En Movimientos ahora también puedes editar gastos, ingresos y transferencias ordinarios. En Cuentas puedes cambiar el nombre, el tipo y el saldo inicial. El ámbito y la fecha inicial se conservan.
+
+## Corregir un error en el saldo de una cuenta
+
+- Si al crear una cuenta te equivocaste con el saldo (por ejemplo, capturaste $10,000 en lugar de $12,500), abre **Cuentas → Editar**. Corrige el saldo inicial, escribe el motivo y revisa el saldo resultante. No se añadirá un ingreso ficticio. En el ejemplo, el saldo registrado subirá $2,500.
+- Si el saldo inicial es correcto pero el saldo registrado ya no coincide con el banco, registra primero cualquier movimiento real faltante. Después pulsa **Conciliar**, introduce el saldo real de hoy y explica la diferencia. El ajuste se contabiliza aparte de ingresos, gastos y aportaciones. Si modificaste el historial después de una conciliación, verifica de nuevo el saldo.
+- Consulta **Más acciones → Historial de ajustes** para revisar ambos tipos de corrección.
+- Si creaste por error una cuenta sin ningún movimiento ni compromiso, **Más acciones → Eliminar definitivamente**. Antes de confirmar, revisa que es la cuenta correcta y que su saldo debe dejar de contarse.
+- Si ya tiene historial, usa **Archivar cuenta**. Reasigna o archiva sus reglas recurrentes primero; se conserva el saldo en el total registrado, aunque ya no participará en nuevos movimientos ni en la comparación de saldo activo con compromisos. Puedes **Restaurar** cuando vuelvas a necesitarla.
 
 ## Rutina sugerida
 - **Diariamente:** registra los gastos no importados y confirma compromisos pagados. No registres transferencias como gastos.

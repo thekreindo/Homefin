@@ -55,3 +55,12 @@ button.primary{background:var(--accent-fill);border-color:var(--accent-fill);col
 .status-tag.skipped,.status-tag.paused{border:1px solid var(--line);color:var(--dim)}
 .calendar-event.skipped,.calendar-event.paused{opacity:.75;border-left-style:dashed}
 .history-small{display:block;color:var(--dim)}
+
+.account-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:14px}
+.account-actions select{max-width:100%;flex:1;min-width:125px}
+.archived-heading{margin:24px 0 12px}
+.archived-heading small{color:var(--dim)}
+.account-archived{border-style:dashed}
+.balance-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:9px;margin:12px 0}
+.balance-preview div{display:grid;gap:3px;min-width:0}
+.balance-preview strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

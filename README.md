@@ -1,4 +1,4 @@
-# Homefin · Hogar Local v0.2.1
+# Homefin · Hogar Local v0.2.2
 
 Aplicación local de finanzas personales y del hogar para Windows 11.
 
@@ -8,7 +8,7 @@ Aplicación local de finanzas personales y del hogar para Windows 11.
 2. Instala Python 3.10 o superior y ejecuta `Iniciar_Hogar.bat`.
 3. Abre http://127.0.0.1:8765 en el navegador. Mantén abierta la consola.
 
-Si actualizas desde v0.1 o v0.2, sigue primero las instrucciones de migración y respaldo en [LEEME.md](LEEME.md). Al trabajar con un clon, la carpeta de la aplicación es la raíz `Homefin`, donde está `app.py`.
+Si actualizas desde v0.1, v0.2 o v0.2.1, sigue primero las instrucciones de migración y respaldo en [LEEME.md](LEEME.md). Al trabajar con un clon, la carpeta de la aplicación es la raíz `Homefin`, donde está `app.py`.
 
 ## Documentación
 
@@ -16,14 +16,14 @@ Si actualizas desde v0.1 o v0.2, sigue primero las instrucciones de migración y
 - [Guía de primer uso y uso diario](GUIA_DE_USO.md)
 - [Resultados y ejecución de pruebas](PRUEBAS.md)
 
-## Novedades v0.2.1
+## Novedades v0.2.2
 
-- Editar reglas recurrentes completas o desde una fecha futura, preservando los pagos históricos.
-- Editar, desplazar, omitir y restablecer vencimientos individuales.
-- Editar pagos confirmados y movimientos ordinarios sin duplicarlos.
-- Pausar, reactivar, duplicar, archivar/restaurar reglas y consultar el historial de pagos.
-- Editar nombre y tipo de cuentas; correcciones auditadas y migración con respaldo previo.
+- Corregir el saldo inicial de una cuenta sin inventar ingresos o gastos.
+- Conciliar el saldo actual mediante ajustes independientes, con historial y auditoría.
+- Eliminar cuentas sin historial; archivar/restaurar las demás conservando saldos y movimientos.
+- Reasignar reglas recurrentes sin transferir dinero ni modificar pagos históricos.
+- Migración con respaldo previo, preservación de datos y control de acceso.
 
 Se conservan los perfiles, privacidad individual, aportaciones proporcionales, cartuchos visuales y funciones de versiones anteriores. No expongas el servidor a Internet. La base de datos local, CSV reales y respaldos no deben subirse al repositorio.
 
-Estado de verificación: 11 pruebas automatizadas aprobadas; la prueba visual completa y el arranque real en Windows 11 siguen pendientes.
+Estado de verificación: 17 pruebas automatizadas aprobadas; la prueba visual completa y el arranque real en Windows 11 siguen pendientes.

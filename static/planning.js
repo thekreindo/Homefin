@@ -4,7 +4,7 @@ let planCache=null;
 function planningCard(d){
     const p=d.planning, committed=p.pending+p.overdue_previous;
     return card("span12",head("Compromisos recurrentes",go("calendario","Ver calendario"))+
-        '<div class="planning-metrics"><div><small>Pendientes del mes</small><strong>'+mx(p.pending)+'</strong></div><div><small>Vencidos de meses anteriores</small><strong>'+mx(p.overdue_previous)+'</strong></div><div><small>Saldo actual menos estos compromisos</small><strong>'+mx(d.liquid-committed)+'</strong></div></div>'+
+        '<div class="planning-metrics"><div><small>Pendientes del mes</small><strong>'+mx(p.pending)+'</strong></div><div><small>Vencidos de meses anteriores</small><strong>'+mx(p.overdue_previous)+'</strong></div><div><small>Saldo activo menos estos compromisos</small><strong>'+mx((d.active_liquid??d.liquid)-committed)+'</strong></div></div>'+
         '<p class="definition">'+p.count+' vencimientos pendientes · '+p.reminders+' próximos o vencidos. Comparación orientativa, no dinero libre: puede incluir gastos pagados desde otra cuenta y no contempla otras obligaciones. Los pendientes no modifican saldos.</p>');
 }
 function paymentButton(item){
@@ -54,7 +54,7 @@ function bindPlanning(){
     el("screen").querySelectorAll("[data-occurrence]").forEach(b=>b.onclick=()=>occurrenceAction(Number(b.dataset.rule),b.dataset.due,b.dataset.occurrence));
 }
 function newRecurring(){
-    if(!accountCache.length){modal("<h2>Primero crea una cuenta</h2><p>Agrega una cuenta desde Cuentas.</p>");return}
+    if(!accountOpts().length){modal("<h2>Primero crea o restaura una cuenta</h2><p>Agrega una cuenta desde Cuentas.</p>");return}
     modal('<h2>Nuevo gasto recurrente</h2><form id="recurringForm">'+field("name","Nombre","text","","required maxlength=80")+
         '<div class="formgrid">'+field("amount","Importe previsto (MXN)","number","","required min=0.01 step=0.01")+select("variable","Tipo de importe",[["false","Fijo"],["true","Variable / estimado"]])+
         select("frequency","Frecuencia",Object.entries(frequencies),"monthly")+field("start_date","Primer vencimiento","date",today(),"required min=2000-01-01 max=2100-12-31")+
@@ -70,7 +70,7 @@ function stopRecurring(id){
 function confirmRecurring(id,due){
     const r=[...planCache.items,...planCache.overdue].find(x=>x.id===id&&x.due_date===due);
     if(!r)return;
-    const available=accountCache.filter(a=>r.scope==="shared"||a.scope==="personal");
+    const available=accountCache.filter(a=>!a.archived&&(r.scope==="shared"||a.scope==="personal"));
     if(!available.length){modal("<h2>Cuenta necesaria</h2><p>Agrega una cuenta autorizada para realizar el pago.</p>");return}
     modal('<h2>Confirmar '+esc(r.name)+'</h2><p class="muted">Vencimiento '+esc(r.effective_date||due)+' · Previsto '+mx(r.amount)+'</p><form id="confirmForm">'+
         select("account_id","Cuenta que pagó",available.map(a=>[a.id,scopeLabel[a.scope]+" · "+a.name]),r.account_id??available[0].id)+
@@ -152,7 +152,7 @@ async function editMovement(id){
         modal('<h2>'+(r.linked?"Editar pago confirmado":"Editar movimiento")+'</h2><form id="editMovementForm">'+
             (r.linked?'<p class="notice">Se conserva el vínculo al vencimiento y se corrige el movimiento existente, sin crear otro cargo.</p>':'')+
             select("kind","Tipo",r.linked?[["expense","Gasto"]]:[["expense","Gasto"],["income","Ingreso"],["transfer","Transferencia"]],r.kind)+
-            select("account_id","Cuenta de origen",accountOpts(),r.account_id)+select("target_id","Cuenta destino",accountOpts(),r.target_id??"")+
+            select("account_id","Cuenta de origen",accountOpts(r.account_id),r.account_id)+select("target_id","Cuenta destino",accountOpts(r.target_id),r.target_id??"")+
             select("scope","Ámbito",r.linked?[[r.scope,scopeLabel[r.scope]]]:Object.entries(scopeLabel),r.scope)+
             field("date","Fecha real","date",r.date,"required"+(r.linked?" max="+today():""))+field("amount","Importe (MXN)","number",r.amount/100,"required min=0.01 step=0.01")+
             field("category","Categoría","text",r.category,"required maxlength=70")+field("description","Descripción","text",r.description,"maxlength=200")+
@@ -166,6 +166,55 @@ function editAccount(id){
     const a=accountCache.find(x=>x.id===id);if(!a)return;
     modal('<h2>Editar cuenta</h2><form id="editAccountForm">'+field("name","Nombre","text",a.name,"required maxlength=70")+
         select("kind","Tipo",[["efectivo","Efectivo"],["debito","Débito"],["cartera","Cartera digital"],["ahorro","Ahorro"]],a.kind)+
-        '<p class="definition">Se conservan ámbito, saldo inicial, fecha inicial y movimientos. Los cambios solo afectan los datos descriptivos de esta cuenta.</p></form>',
-        async()=>{await api("/api/accounts/"+id,{method:"PUT",body:formObj("editAccountForm")});await render()});
+        '<div class="notice">Saldo inicial guardado: <strong>'+mx(a.opening)+'</strong> · Fecha: '+esc(a.opening_date)+'</div>'+
+        field("opening","Saldo inicial correcto (MXN)","number",(a.opening/100).toFixed(2),"required step=0.01")+
+        '<div id="openingReason" class="hidden">'+field("reason","Motivo de la corrección","text","","maxlength=200")+'</div>'+
+        '<div class="balance-preview" id="openingPreview" aria-live="polite"></div>'+
+        '<p class="definition">Corrige el importe que realmente tenías en la fecha inicial. El saldo actual cambia por la diferencia, sin crear un ingreso ni un gasto. Si ya conciliaste la cuenta, vuelve a comprobar el saldo real. No se modifican fechas, ámbito ni movimientos.</p></form>',
+        async()=>{let f=formObj("editAccountForm");f.expected_opening=(a.opening/100).toFixed(2);await api("/api/accounts/"+id,{method:"PUT",body:f});await render()});
+    function show(){
+        const n=Number(el("opening").value),valid=el("opening").value!==""&&Number.isFinite(n),delta=Math.round(n*100)-a.opening;
+        el("openingReason").classList.toggle("hidden",!valid||!delta);el("reason").required=valid&&!!delta;
+        el("openingPreview").innerHTML=valid?'<div><small>Corrección</small><strong>'+mx(delta)+'</strong></div><div><small>Saldo actual estimado</small><strong>'+mx(a.balance+delta)+'</strong></div>':'Introduce un saldo válido.';
+    }
+    el("opening").oninput=show;show();
+}
+function reconcileAccount(id){
+    const a=accountCache.find(x=>x.id===id);if(!a||a.archived)return;
+    modal('<h2>Conciliar · '+esc(a.name)+'</h2><form id="reconcileForm"><div class="notice">Saldo registrado: <strong>'+mx(a.balance)+'</strong></div>'+
+        field("target_balance","Saldo real de hoy (MXN)","number",(a.balance/100).toFixed(2),"required step=0.01")+
+        field("reason","Motivo de la diferencia","text","","required maxlength=200")+
+        '<div class="balance-preview" id="reconcilePreview" aria-live="polite"></div>'+
+        '<p class="definition">Comprueba el saldo real con tu banco. Se registrará solo la diferencia como ajuste de saldo de hoy, sin sumar ingresos, gastos ni aportaciones. Importa primero cualquier movimiento faltante para evitar contabilizarlo dos veces. '+(a.scope==="shared"?"Tu pareja también podrá consultar el motivo del ajuste.":"")+'</p></form>',
+        async()=>{let f=formObj("reconcileForm");f.expected_balance=(a.balance/100).toFixed(2);await api("/api/accounts/"+id+"/reconcile",{method:"POST",body:f});await render()});
+    function show(){
+        const n=Number(el("target_balance").value),valid=el("target_balance").value!==""&&Number.isFinite(n);
+        el("reconcilePreview").innerHTML=valid?'<div><small>Ajuste a registrar</small><strong>'+mx(Math.round(n*100)-a.balance)+'</strong></div><div><small>Nuevo saldo</small><strong>'+mx(Math.round(n*100))+'</strong></div>':'Introduce un saldo válido.';
+    }
+    el("target_balance").oninput=show;show();
+}
+async function accountAction(id,action){
+    const a=accountCache.find(x=>x.id===id);if(!a)return;
+    if(action==="history"){
+        try{
+            const [rows,opening]=await Promise.all([api("/api/accounts/"+id+"/adjustments"),api("/api/accounts/"+id+"/opening-history")]);
+            modal('<h2>Ajustes · '+esc(a.name)+'</h2><p class="definition">Correcciones de saldo inicial y conciliaciones registradas. Los valores corresponden al momento de cada ajuste.</p><h3>Conciliaciones</h3>'+
+                (rows.length?'<div class="tablewrap"><table><thead><tr><th>Fecha / motivo</th><th>Antes</th><th>Ajuste</th><th>Resultado</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.date)+'<small class="history-small">'+esc(x.reason)+'</small></td><td>'+mx(x.prior_balance)+'</td><td>'+mx(x.delta)+'</td><td>'+mx(x.target_balance)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">Todavía no hay conciliaciones.</p>')+'<h3 class="archived-heading">Correcciones del saldo inicial</h3>'+(opening.length?'<div class="tablewrap"><table><thead><tr><th>Fecha / motivo</th><th>Antes</th><th>Después</th><th>Diferencia</th></tr></thead><tbody>'+opening.map(x=>'<tr><td>'+esc(x.date)+'<small class="history-small">'+esc(x.reason)+'</small></td><td>'+mx(x.before)+'</td><td>'+mx(x.after)+'</td><td>'+mx(x.difference)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">No hay correcciones de saldo inicial.</p>'));
+        }catch(e){showError(e.message)}return;
+    }
+    if(action==="reassign"){
+        try{
+            const refs=await api("/api/accounts/"+id+"/commitments");
+            const targets=accountCache.filter(x=>!x.archived&&x.id!==id&&(!refs.some(r=>r.scope==="personal")||x.scope==="personal"));
+            const list='<ul>'+refs.map(x=>'<li>'+esc(x.name)+(x.can_reassign?'':' · debe reasignarlo tu pareja')+'</li>').join("")+'</ul>';
+            if(!refs.length||refs.some(x=>!x.can_reassign)||!targets.length){
+                modal('<h2>Reasignar recurrentes</h2>'+list+'<p class="notice">'+(!refs.length?'No hay reglas asociadas.':refs.some(x=>!x.can_reassign)?'Tu pareja debe reasignar o archivar sus propias reglas primero. Puedes editar tus reglas individualmente en Recurrentes.':'Crea o restaura una cuenta de destino compatible.')+'</p>');return;
+            }
+            modal('<h2>Reasignar recurrentes de '+esc(a.name)+'</h2>'+list+'<form id="reassignForm">'+select("target_id","Nueva cuenta habitual",targets.map(x=>[x.id,scopeLabel[x.scope]+" · "+x.name]))+'</form><p class="definition">Se cambia la cuenta habitual de las reglas y excepciones asociadas. Los movimientos y los pagos históricos conservan sus cuentas originales. No se transfiere dinero.</p>',async()=>{await api("/api/accounts/"+id+"/reassign",{method:"POST",body:formObj("reassignForm")});await render()});
+        }catch(e){showError(e.message)}return;
+    }
+    if(action==="archive"&&a.recurring_refs){modal('<h2>Primero reasigna sus recurrentes</h2><p>Hay '+a.recurring_refs+' reglas asociadas a esta cuenta. Usa Más acciones → Reasignar recurrentes o archiva las reglas que ya no necesites.</p>');return}
+    const copy={archive:["Archivar","La cuenta dejará de estar disponible para nuevos movimientos. Su historial y saldo de "+mx(a.balance)+" seguirán visibles e incluidos en el total."],restore:["Restaurar","La cuenta volverá a estar disponible para registrar movimientos."],delete:["Eliminar definitivamente","Se eliminará la cuenta sin historial y su saldo de "+mx(a.balance)+" dejará de formar parte del total. Esta acción no se puede deshacer."]}[action];
+    if(!copy)return;
+    modal('<h2>'+copy[0]+' · '+esc(a.name)+'</h2><p>'+esc(copy[1])+'</p>',async()=>{await api("/api/accounts/"+id+(action==="delete"?"":"/state"),action==="delete"?{method:"DELETE"}:{method:"POST",body:{action}});await render()});
 }

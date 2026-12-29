@@ -1,4 +1,4 @@
-"""Hogar Local v0.2.1. Local-only HTTP application. Never expose to the Internet."""
+"""Hogar Local v0.2.2. Local-only HTTP application. Never expose to the Internet."""
 from __future__ import annotations
 import csv, hashlib, hmac, io, json, os, re, secrets, sqlite3, time
 from datetime import date, datetime, timedelta
@@ -31,9 +31,9 @@ def conn():
 def initialize():
     with conn() as c:
         version=c.execute("PRAGMA user_version").fetchone()[0]
-        if version>3:raise RuntimeError("La base pertenece a una versión posterior.")
-        if version<3 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
-            dest=DATA/"respaldos"/("antes-v021-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
+        if version>4:raise RuntimeError("La base pertenece a una versión posterior.")
+        if version<4 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+            dest=DATA/"respaldos"/("antes-v022-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
             dest.parent.mkdir(parents=True,exist_ok=True)
             with sqlite3.connect(dest) as backup:
                 c.backup(backup)
@@ -55,13 +55,16 @@ def initialize():
         CREATE UNIQUE INDEX IF NOT EXISTS ix_open_pause ON recurring_pauses(rule_id) WHERE end_date IS NULL;
         CREATE TABLE IF NOT EXISTS recurring_overrides(rule_id INTEGER NOT NULL REFERENCES recurring(id),due_date TEXT NOT NULL,effective_date TEXT NOT NULL,name TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),category TEXT NOT NULL,account_id INTEGER NOT NULL REFERENCES accounts(id),skipped INTEGER NOT NULL DEFAULT 0 CHECK(skipped IN (0,1)),PRIMARY KEY(rule_id,due_date));
         CREATE TABLE IF NOT EXISTS recurring_paid_snapshot(transaction_id INTEGER PRIMARY KEY REFERENCES transactions(id),rule_id INTEGER NOT NULL REFERENCES recurring(id),due_date TEXT NOT NULL,effective_date TEXT NOT NULL,details TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_control(account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)));
+        CREATE TABLE IF NOT EXISTS account_adjustments(id INTEGER PRIMARY KEY,account_id INTEGER NOT NULL REFERENCES accounts(id),actor INTEGER NOT NULL REFERENCES users(id),date TEXT NOT NULL,delta INTEGER NOT NULL CHECK(delta!=0),prior_balance INTEGER NOT NULL,target_balance INTEGER NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,CHECK(target_balance=prior_balance+delta));
+        CREATE INDEX IF NOT EXISTS ix_account_adjustments ON account_adjustments(account_id,date,id);
         CREATE TABLE IF NOT EXISTS edit_history(id INTEGER PRIMARY KEY,actor INTEGER NOT NULL REFERENCES users(id),event TEXT NOT NULL,ref_id INTEGER NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         """)
         for r in c.execute("""SELECT p.transaction_id,p.rule_id,p.due_date,r.name,r.amount,r.category,r.account_id,r.variable,r.frequency,r.reminder_days
             FROM recurring_payments p JOIN recurring r ON r.id=p.rule_id LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id WHERE s.transaction_id IS NULL""").fetchall():
             details={k:r[k] for k in ("name","amount","category","account_id","variable","frequency","reminder_days")}
             c.execute("INSERT INTO recurring_paid_snapshot VALUES(?,?,?,?,?)",(r["transaction_id"],r["rule_id"],r["due_date"],r["due_date"],json.dumps(details,ensure_ascii=False)))
-        c.execute("PRAGMA user_version=3")
+        c.execute("PRAGMA user_version=4")
         c.execute("COMMIT")
 initialize()
 
@@ -116,17 +119,18 @@ def get_user(request,csrf=False):
     if not r or r["expires"]<=time.time():error("Sesión caducada",401)
     if csrf and not hmac.compare_digest(r["csrf"],request.headers.get("x-csrf-token","")):error("Solicitud no autorizada",403)
     return r
-def read_account(c,id,uid):
+def read_account(c,id,uid,active=False,previous_id=None):
     try:id=int(id)
     except (ValueError,TypeError):error("Cuenta inválida")
-    r=c.execute("SELECT * FROM accounts WHERE id=? AND (scope='shared' OR owner=?)",(id,uid)).fetchone()
+    r=c.execute("SELECT a.*,COALESCE(ac.archived,0) archived FROM accounts a LEFT JOIN account_control ac ON ac.account_id=a.id WHERE a.id=? AND (a.scope='shared' OR a.owner=?)",(id,uid)).fetchone()
     if not r:error("Cuenta no disponible",404)
+    if active and r["archived"] and id!=previous_id:error("La cuenta está archivada. Restáurala o selecciona otra cuenta.",409)
     return r
 def remember(c,uid,event,id):c.execute("INSERT INTO audit(actor,event,ref_id) VALUES(?,?,?)",(uid,event,id))
-def check_transaction(c,d,uid):
+def check_transaction(c,d,uid,old=None):
     kind=d.get("kind")
     if kind not in KINDS:error("Tipo inválido")
-    a=read_account(c,d.get("account_id"),uid)
+    a=read_account(c,d.get("account_id"),uid,active=True,previous_id=old["account_id"] if old else None)
     scope=d.get("scope")
     if scope not in {"personal","shared"}:error("Ámbito inválido")
     if a["scope"]=="shared" and scope!="shared":error("Una cuenta común requiere ámbito compartido.")
@@ -134,7 +138,7 @@ def check_transaction(c,d,uid):
     if dt<a["opening_date"]:error("La fecha es anterior al saldo inicial de la cuenta.")
     target=None
     if kind=="transfer":
-        t=read_account(c,d.get("target_id"),uid)
+        t=read_account(c,d.get("target_id"),uid,active=True,previous_id=old["target_id"] if old else None)
         if t["id"]==a["id"]:error("Elige dos cuentas diferentes.")
         if dt<t["opening_date"]:error("Fecha anterior al saldo inicial de la cuenta destino.")
         target=t["id"]
@@ -215,18 +219,48 @@ def pref(d:dict,request:Request):
     # Palette is treated as inert JSON; client performs strict color validation.
     with conn() as c:c.execute("INSERT INTO preferences VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET palette=excluded.palette",(u["id"],j))
     return {"ok":True}
+# Reconciliation belongs to the balance ledger, NOT the income/expense ledger.
+ACCOUNT_BALANCE_SQL="""SELECT a.*,COALESCE(ac.archived,0) archived,
+    COALESCE((SELECT SUM(delta) FROM account_adjustments WHERE account_id=a.id),0) adjustment_total,
+    a.opening+COALESCE((SELECT SUM(CASE WHEN t.account_id=a.id AND t.kind='income' THEN t.amount
+    WHEN t.account_id=a.id AND t.kind IN ('expense','transfer') THEN -t.amount
+    WHEN t.target_id=a.id AND t.kind='transfer' THEN t.amount ELSE 0 END) FROM transactions t WHERE t.voided=0
+    AND (t.account_id=a.id OR t.target_id=a.id)),0)+COALESCE((SELECT SUM(delta) FROM account_adjustments WHERE account_id=a.id),0) balance
+    FROM accounts a LEFT JOIN account_control ac ON ac.account_id=a.id"""
+def account_balance(c,id):
+    return c.execute(ACCOUNT_BALANCE_SQL+" WHERE a.id=?",(id,)).fetchone()
+
+def account_rule_refs(c,id):
+    # Include stopped-but-not-archived rules and exceptions, even those of the other profile.
+    # This is conservative: archive a finished rule before archiving its account.
+    return c.execute("""SELECT r.* FROM recurring r WHERE NOT EXISTS(SELECT 1 FROM recurring_control rc WHERE rc.rule_id=r.id AND rc.archived=1)
+        AND (r.account_id=? OR EXISTS(SELECT 1 FROM recurring_overrides o WHERE o.rule_id=r.id AND o.account_id=?)) ORDER BY r.id""",(id,id)).fetchall()
+
+def account_can_delete(c,id):
+    if c.execute("""SELECT 1 FROM transactions WHERE account_id=? OR target_id=? UNION ALL
+        SELECT 1 FROM account_adjustments WHERE account_id=? UNION ALL SELECT 1 FROM recurring WHERE account_id=? UNION ALL
+        SELECT 1 FROM recurring_overrides WHERE account_id=? LIMIT 1""",(id,id,id,id,id)).fetchone():return False
+    # Paid snapshots can retain a former habitual account after reassignment.
+    for s in c.execute("SELECT details FROM recurring_paid_snapshot"):
+        try:
+            if json.loads(s[0]).get("account_id")==id:return False
+        except (ValueError,AttributeError):return False
+    return True
+
 @APP.get("/api/accounts")
 def accounts(request:Request):
     u=get_user(request)
     with conn() as c:
-        rows=c.execute("""SELECT a.*,opening+COALESCE((SELECT SUM(CASE WHEN t.account_id=a.id AND t.kind='income' THEN t.amount WHEN t.account_id=a.id AND t.kind IN ('expense','transfer') THEN -t.amount WHEN t.target_id=a.id AND t.kind='transfer' THEN t.amount ELSE 0 END) FROM transactions t WHERE t.voided=0 AND (t.account_id=a.id OR t.target_id=a.id)),0) balance FROM accounts a WHERE a.scope='shared' OR a.owner=? ORDER BY a.scope,a.id""",(u["id"],)).fetchall()
-    return [dict(r) for r in rows]
+        rows=c.execute(ACCOUNT_BALANCE_SQL+" WHERE a.scope='shared' OR a.owner=? ORDER BY a.scope,archived,a.id",(u["id"],)).fetchall()
+        return [dict(r)|{"can_delete":account_can_delete(c,r["id"]),"recurring_refs":len(account_rule_refs(c,r["id"]))} for r in rows]
 @APP.post("/api/accounts")
 def create_account(d:dict,request:Request):
     u=get_user(request,True);name=text(d.get("name"),70);kind=d.get("kind");scope=d.get("scope");opening=cents(d.get("opening",0));dt=valid_date(d.get("opening_date"))
     if kind not in TYPES or scope not in {"personal","shared"}:error("Tipo o ámbito inválido.")
     with conn() as c:
-        cur=c.execute("INSERT INTO accounts(owner,name,kind,opening,opening_date,scope) VALUES(?,?,?,?,?,?)",(u["id"] if scope=="personal" else None,name,kind,opening,dt,scope));remember(c,u["id"],"create_account",cur.lastrowid)
+        c.execute("BEGIN IMMEDIATE")
+        next_id=c.execute("SELECT MAX(COALESCE((SELECT MAX(id) FROM accounts),0),COALESCE((SELECT MAX(ref_id) FROM edit_history WHERE event='delete_account'),0))+1").fetchone()[0]
+        cur=c.execute("INSERT INTO accounts(id,owner,name,kind,opening,opening_date,scope) VALUES(?,?,?,?,?,?,?)",(next_id,u["id"] if scope=="personal" else None,name,kind,opening,dt,scope));remember(c,u["id"],"create_account",cur.lastrowid)
     return {"id":cur.lastrowid}
 def movements(c,uid,scope,month):
     return [dict(r) for r in c.execute("""SELECT t.id,t.date,t.kind,t.amount,t.category,t.description,t.scope,t.created_by,t.source,CASE WHEN a.owner IS NULL OR a.owner=? THEN a.name ELSE 'Cuenta personal de la pareja' END account,CASE WHEN b.owner IS NULL OR b.owner=? THEN b.name ELSE 'Cuenta personal de la pareja' END target FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN accounts b ON b.id=t.target_id WHERE t.voided=0 AND t.scope=? AND (t.scope='shared' OR t.created_by=?) AND substr(t.date,1,7)=? ORDER BY t.date DESC,t.id DESC""",(uid,uid,scope,uid,month))]
@@ -271,8 +305,11 @@ def summary(request:Request,scope:str="shared",month:str="2026-12"):
         for r in rows:
             if r["kind"]=="expense":cats[r["category"]]=cats.get(r["category"],0)+r["amount"]
     ac=[a for a in accounts(request) if a["scope"]==scope]
-    with conn() as c:plan=planning_totals(c,u["id"],scope,month)
-    return {"planning":plan,"income":income,"expense":expense,"net":income-expense,"liquid":sum(a["balance"] for a in ac),"categories":sorted(cats.items(),key=lambda x:-x[1]),"accounts":ac,"recent":rows[:5]}
+    with conn() as c:
+        plan=planning_totals(c,u["id"],scope,month)
+        adjustments=c.execute("""SELECT COALESCE(SUM(x.delta),0) FROM account_adjustments x JOIN accounts a ON a.id=x.account_id
+            WHERE a.scope=? AND (a.scope='shared' OR a.owner=?) AND substr(x.date,1,7)=?""",(scope,u["id"],month)).fetchone()[0]
+    return {"planning":plan,"adjustments":adjustments,"archived_balance":sum(a["balance"] for a in ac if a["archived"]),"active_liquid":sum(a["balance"] for a in ac if not a["archived"]),"income":income,"expense":expense,"net":income-expense,"liquid":sum(a["balance"] for a in ac),"categories":sorted(cats.items(),key=lambda x:-x[1]),"accounts":ac,"recent":rows[:5]}
 @APP.get("/api/pair")
 def pair(request:Request,month:str="2026-12"):
     get_user(request);month_ok(month)
@@ -474,7 +511,7 @@ def create_recurring(d:dict,request:Request):
     except (ValueError,TypeError):error("Recordatorio entre 0 y 30 días.")
     with conn() as c:
         c.execute("BEGIN IMMEDIATE")
-        a=read_account(c,d.get("account_id"),uid)
+        a=read_account(c,d.get("account_id"),uid,active=True)
         if a["scope"]=="shared" and scope!="shared":error("Una cuenta común requiere ámbito compartido.")
         if start<a["opening_date"]:error("El inicio es anterior al saldo inicial de la cuenta.")
         if c.execute("""SELECT 1 FROM recurring WHERE scope=? AND (scope='shared' OR created_by=?) AND account_id=? AND name=? COLLATE NOCASE AND amount=? AND frequency=? AND start_date=? AND (end_date IS NULL OR end_date>=?) AND NOT EXISTS(SELECT 1 FROM recurring_control rc WHERE rc.rule_id=recurring.id AND rc.archived=1)""",(scope,uid,a["id"],name,amount,frequency,start,start)).fetchone():error("Ya existe una regla equivalente para esta cuenta y fecha. Usa un nombre distinto si son dos compromisos.",409)
@@ -503,7 +540,7 @@ def stop_recurring(id:int,d:dict,request:Request):
 def recurring_candidates(id:int,request:Request,due_date:str,account_id:int,payment_date:str):
     u=get_user(request);uid=u["id"]
     with conn() as c:
-        r=get_rule(c,uid,id);check_payable(c,r,due_date);read_account(c,account_id,uid);valid_date(payment_date)
+        r=get_rule(c,uid,id);check_payable(c,r,due_date);read_account(c,account_id,uid,active=True);valid_date(payment_date)
         return [dict(x) for x in c.execute("""SELECT t.id,t.amount,t.description,t.category,CASE WHEN p.transaction_id IS NULL THEN 0 ELSE 1 END linked
             FROM transactions t LEFT JOIN recurring_payments p ON p.transaction_id=t.id WHERE t.account_id=? AND t.scope=? AND t.date=? AND t.kind='expense' AND t.voided=0 ORDER BY t.id DESC""",(account_id,r["scope"],payment_date))]
 
@@ -561,7 +598,7 @@ def rule_values(c,d,uid):
         reminder=int(d.get("reminder_days",3))
         if not 0<=reminder<=30:raise ValueError()
     except (ValueError,TypeError):error("Recordatorio entre 0 y 30 días.")
-    a=read_account(c,d.get("account_id"),uid)
+    a=read_account(c,d.get("account_id"),uid,active=True)
     if a["scope"]=="shared" and scope!="shared":error("Una cuenta común requiere ámbito compartido.")
     if start<a["opening_date"]:error("El inicio es anterior al saldo inicial de la cuenta.")
     return dict(name=name,amount=amount,variable=int(d["variable"]),frequency=frequency,start_date=start,end_date=end,category=category,scope=scope,account_id=a["id"],reminder_days=reminder)
@@ -615,7 +652,7 @@ def edit_occurrence(id:int,d:dict,request:Request):
         c.execute("BEGIN IMMEDIATE");r=owned_rule(c,uid,id);due=check_payable(c,r,d.get("due_date"))
         before,effective,_,_=effective_occurrence(c,r,due)
         new_date=plan_date(d.get("effective_date"));name=text(d.get("name"),80);category=text(d.get("category"),70);amount=cents(d.get("amount"),True)
-        a=read_account(c,d.get("account_id"),uid)
+        a=read_account(c,d.get("account_id"),uid,active=True)
         if a["scope"]=="shared" and r["scope"]!="shared":error("Una cuenta común requiere ámbito compartido.")
         if new_date<a["opening_date"]:error("La fecha es anterior al saldo inicial de la cuenta.")
         if new_date!=due and list(due_dates(r,date.fromisoformat(new_date),date.fromisoformat(new_date))):error("La nueva fecha coincide con otro vencimiento de la misma regla.",409)
@@ -649,6 +686,9 @@ def recurring_state(id:int,d:dict,request:Request):
         c.execute("BEGIN IMMEDIATE");r=owned_rule(c,uid,id)
         if action=="restore":
             if not r["archived"]:error("La regla no está archivada.",409)
+            read_account(c,r["account_id"],uid,active=True)
+            for o in c.execute("SELECT DISTINCT account_id FROM recurring_overrides WHERE rule_id=?",(id,)):
+                read_account(c,o["account_id"],uid,active=True)
             assert_distinct_rule(c,uid,dict(r),id)
             c.execute("UPDATE recurring_control SET archived=0 WHERE rule_id=?",(id,))
         elif r["archived"]:error("La regla ya está archivada.",409)
@@ -681,9 +721,105 @@ def edit_account(id:int,d:dict,request:Request):
     if not isinstance(kind,str) or kind not in TYPES:error("Tipo inválido.")
     with conn() as c:
         c.execute("BEGIN IMMEDIATE");a=read_account(c,id,uid)
-        c.execute("UPDATE accounts SET name=?,kind=? WHERE id=?",(name,kind,id))
-        record_edit(c,uid,"edit_account",id,dict(a),{"name":name,"kind":kind})
-    return {"ok":True}
+        opening=a["opening"]
+        if "opening" in d:
+            opening=cents(d["opening"])
+            if cents(d.get("expected_opening"))!=a["opening"]:error("El saldo inicial cambió. Recarga la cuenta antes de editar.",409)
+            if opening!=a["opening"]:
+                reason=text(d.get("reason"),200)
+                record_edit(c,uid,"correct_opening",id,{"opening":a["opening"],"balance":account_balance(c,id)["balance"]},{"opening":opening,"difference":opening-a["opening"],"reason":reason})
+        c.execute("UPDATE accounts SET name=?,kind=?,opening=? WHERE id=?",(name,kind,opening,id))
+        record_edit(c,uid,"edit_account",id,dict(a),{"name":name,"kind":kind,"opening":opening})
+        return {"ok":True,"balance":account_balance(c,id)["balance"]}
+
+@APP.get("/api/accounts/{id}/adjustments")
+def account_adjustments(id:int,request:Request):
+    uid=get_user(request)["id"]
+    with conn() as c:
+        read_account(c,id,uid)
+        return [dict(x) for x in c.execute("SELECT id,actor,date,delta,prior_balance,target_balance,reason,created_at FROM account_adjustments WHERE account_id=? ORDER BY id DESC",(id,))]
+
+@APP.get("/api/accounts/{id}/opening-history")
+def opening_history(id:int,request:Request):
+    uid=get_user(request)["id"]
+    with conn() as c:
+        read_account(c,id,uid)
+        result=[]
+        for x in c.execute("SELECT actor,created_at,before_json,after_json FROM edit_history WHERE event='correct_opening' AND ref_id=? ORDER BY id DESC",(id,)):
+            old=json.loads(x["before_json"]);new=json.loads(x["after_json"])
+            result.append({"actor":x["actor"],"date":x["created_at"],"before":old["opening"],"after":new["opening"],"difference":new["difference"],"reason":new["reason"]})
+        return result
+
+@APP.post("/api/accounts/{id}/reconcile")
+def reconcile_account(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"];target=cents(d.get("target_balance"));expected=cents(d.get("expected_balance"));reason=text(d.get("reason"),200)
+    today=date.today().isoformat()
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");a=read_account(c,id,uid,active=True)
+        if a["opening_date"]>today or c.execute("SELECT 1 FROM transactions WHERE voided=0 AND (account_id=? OR target_id=?) AND date>? LIMIT 1",(id,id,today)).fetchone():
+            error("Hay una fecha inicial o movimientos futuros. Corrígelos antes de conciliar el saldo actual.",409)
+        prior=account_balance(c,id)["balance"]
+        if prior!=expected:error("El saldo cambió desde que abriste el formulario. Ciérralo, actualiza y vuelve a conciliar.",409)
+        delta=target-prior
+        if not delta:return {"ok":True,"adjustment":0,"balance":prior}
+        cur=c.execute("INSERT INTO account_adjustments(account_id,actor,date,delta,prior_balance,target_balance,reason) VALUES(?,?,?,?,?,?,?)",(id,uid,today,delta,prior,target,reason))
+        record_edit(c,uid,"reconcile_account",id,{"balance":prior},{"balance":target,"adjustment_id":cur.lastrowid,"delta":delta,"reason":reason})
+        return {"ok":True,"adjustment":delta,"balance":target}
+
+@APP.get("/api/accounts/{id}/commitments")
+def account_commitments(id:int,request:Request):
+    uid=get_user(request)["id"]
+    with conn() as c:
+        read_account(c,id,uid)
+        return [{"id":r["id"],"name":r["name"],"scope":r["scope"],"created_by":r["created_by"],"can_reassign":r["created_by"]==uid} for r in account_rule_refs(c,id)]
+
+@APP.post("/api/accounts/{id}/reassign")
+def reassign_account(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"]
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");read_account(c,id,uid,active=True);target=read_account(c,d.get("target_id"),uid,active=True)
+        if target["id"]==id:error("Elige una cuenta distinta.")
+        refs=account_rule_refs(c,id)
+        if not refs:error("No hay reglas que reasignar.",409)
+        if any(r["created_by"]!=uid for r in refs):error("Hay reglas creadas por tu pareja. Su creador debe reasignarlas o archivarlas primero.",403)
+        if target["scope"]=="shared" and any(r["scope"]=="personal" for r in refs):error("Una regla personal requiere una cuenta personal. Reasigna sus reglas de forma individual.")
+        for r in refs:
+            if r["account_id"]==id:
+                v=dict(r)|{"account_id":target["id"]}
+                assert_distinct_rule(c,uid,v,r["id"])
+                c.execute("UPDATE recurring SET account_id=? WHERE id=?",(target["id"],r["id"]))
+                record_edit(c,uid,"reassign_recurring_account",r["id"],{"account_id":id},{"account_id":target["id"]})
+            for o in c.execute("SELECT * FROM recurring_overrides WHERE rule_id=? AND account_id=?",(r["id"],id)).fetchall():
+                c.execute("UPDATE recurring_overrides SET account_id=? WHERE rule_id=? AND due_date=?",(target["id"],r["id"],o["due_date"]))
+                record_edit(c,uid,"reassign_occurrence_account",r["id"],dict(o),dict(o)|{"account_id":target["id"]})
+        return {"ok":True,"rules":len(refs)}
+
+@APP.post("/api/accounts/{id}/state")
+def account_state(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"];action=d.get("action")
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");a=read_account(c,id,uid)
+        if action=="archive":
+            if a["archived"]:error("La cuenta ya está archivada.",409)
+            if account_rule_refs(c,id):error("Reasigna o archiva primero sus gastos recurrentes asociados.",409)
+            archived=1
+        elif action=="restore":
+            if not a["archived"]:error("La cuenta no está archivada.",409)
+            archived=0
+        else:error("Acción inválida.")
+        c.execute("INSERT INTO account_control(account_id,archived) VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET archived=excluded.archived",(id,archived))
+        record_edit(c,uid,action+"_account",id,dict(a),{"archived":archived})
+        return {"ok":True}
+
+@APP.delete("/api/accounts/{id}")
+def delete_account(id:int,request:Request):
+    uid=get_user(request,True)["id"]
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");a=read_account(c,id,uid)
+        if not account_can_delete(c,id):error("La cuenta tiene historial o compromisos. Archívala en lugar de eliminarla.",409)
+        record_edit(c,uid,"delete_account",id,dict(a),{})
+        c.execute("DELETE FROM accounts WHERE id=?",(id,))
+        return {"ok":True}
 
 @APP.get("/api/movements/{id}")
 def movement_detail(id:int,request:Request):
@@ -700,7 +836,7 @@ def edit_movement(id:int,d:dict,request:Request):
         c.execute("BEGIN IMMEDIATE")
         old=c.execute("SELECT * FROM transactions WHERE id=? AND created_by=? AND voided=0",(id,uid)).fetchone()
         if not old:error("Movimiento no disponible",404)
-        t=check_transaction(c,d,uid)
+        t=check_transaction(c,d,uid,old=old)
         linked=c.execute("SELECT 1 FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
         if linked and (t["kind"]!="expense" or t["scope"]!=old["scope"] or t["date"]>date.today().isoformat()):error("El pago vinculado debe seguir siendo un gasto del mismo ámbito y fecha no futura.")
         key=("account_id","date","kind","amount","target_id")
