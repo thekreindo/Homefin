@@ -1,4 +1,4 @@
-# Homefin · Hogar Local v0.3
+# Homefin · Hogar Local v0.4
 
 Aplicación local de finanzas personales y del hogar para Windows 11.
 
@@ -8,13 +8,22 @@ Aplicación local de finanzas personales y del hogar para Windows 11.
 2. Instala Python 3.10 o superior y ejecuta `Iniciar_Hogar.bat`.
 3. Abre http://127.0.0.1:8765 en el navegador. Mantén abierta la consola.
 
-Si actualizas desde v0.1, v0.2, v0.2.1 o v0.2.2, sigue primero las instrucciones de migración y respaldo en [LEEME.md](LEEME.md). Al trabajar con un clon, la carpeta de la aplicación es la raíz `Homefin`, donde está `app.py`.
+Si actualizas desde v0.1, v0.2, v0.2.1, v0.2.2 o v0.3, sigue primero las instrucciones de migración y respaldo en [LEEME.md](LEEME.md). Al trabajar con un clon, la carpeta de la aplicación es la raíz `Homefin`, donde está `app.py`.
 
 ## Documentación
 
 - [Instalación, actualización, respaldo y limitaciones](LEEME.md)
 - [Guía de primer uso y uso diario](GUIA_DE_USO.md)
 - [Resultados y ejecución de pruebas](PRUEBAS.md)
+
+## Novedades v0.4: tarjetas de crédito
+
+- Tarjetas personales y comunes como pasivos separados de la liquidez, límite y crédito disponible estimado.
+- Lectura local de PDF de texto con sugerencias de campos y compras a meses según el formato universal mexicano; revisión obligatoria, sin guardar el archivo original.
+- Estados de cuenta, fechas de corte y vencimiento, pago mínimo, mínimo con mensualidades, pago para no generar intereses y abonos vinculados.
+- Proyección de MSI al centavo y de pagos fijos con intereses según importe indicado por el banco.
+- Importación de cargos revisados, prevención de duplicados, saldo, gastos, calendario y referencias de financiación en Pareja.
+- No hay conexión bancaria, OCR ni garantía de reconocer todos los diseños BBVA/Banamex; se requieren ejemplos anonimizados de ambos para validar formatos reales. Las mensualidades proyectadas no son cargos reales ni se suman otra vez al presupuesto.
 
 ## Novedades v0.3: plan de pareja
 
@@ -34,4 +43,4 @@ Si actualizas desde v0.1, v0.2, v0.2.1 o v0.2.2, sigue primero las instrucciones
 
 Se conservan los perfiles, privacidad individual, aportaciones proporcionales, cartuchos visuales y funciones de versiones anteriores. No expongas el servidor a Internet. La base de datos local, CSV reales y respaldos no deben subirse al repositorio.
 
-Estado de verificación: 22 pruebas automatizadas aprobadas; la prueba visual completa y el arranque real en Windows 11 siguen pendientes.
+Estado de verificación: 28 pruebas automatizadas aprobadas; la prueba visual completa y el arranque real en Windows 11 siguen pendientes.

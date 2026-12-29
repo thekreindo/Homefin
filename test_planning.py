@@ -131,14 +131,14 @@ class MigrationTests(unittest.TestCase):
                     original={t:c.execute("SELECT * FROM "+t).fetchall() for t in tables}
                 app.initialize()
                 with sqlite3.connect(app.DB) as c:
-                    self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0],5)
+                    self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0],6)
                     self.assertEqual(c.execute("PRAGMA integrity_check").fetchone()[0],"ok")
                     for t in tables:self.assertEqual(c.execute("SELECT * FROM "+t).fetchall(),original[t])
-                backups=list((app.DATA/"respaldos").glob("antes-v03-*.sqlite3"));self.assertEqual(len(backups),1)
+                backups=list((app.DATA/"respaldos").glob("antes-v04-*.sqlite3"));self.assertEqual(len(backups),1)
                 with sqlite3.connect(backups[0]) as c:
                     self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0],0)
                     for t in tables:self.assertEqual(c.execute("SELECT * FROM "+t).fetchall(),original[t])
                 app.initialize()
-                self.assertEqual(len(list((app.DATA/"respaldos").glob("antes-v03-*.sqlite3"))),1)
+                self.assertEqual(len(list((app.DATA/"respaldos").glob("antes-v04-*.sqlite3"))),1)
             finally:app.DATA,app.DB=old
 if __name__=="__main__":unittest.main()

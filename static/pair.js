@@ -34,7 +34,7 @@ function pairView(d){
         '<div class="pair-subtotal">'+pairLine("Por financiar",p.funding)+'</div>'+pairButton("Editar fondos previos","funds"));
     const persons=card("span12",head("Aportaciones por integrante",pairButton(d.policy_fixed?"Actualizar proporciones":"Fijar proporciones","salaries"))+
         '<p class="definition">'+esc(policyText)+'</p><div class="balanced">'+us.map(u=>'<span style="width:'+(u.ratio===null?50:u.ratio*100)+'%">'+(u.ratio===null?"—":(u.ratio*100).toFixed(1)+"%")+'</span>').join("")+'</div><div class="twocol pair-people">'+us.map(pairUser).join("")+'</div>'+
-        '<p class="definition">Transferencias al fondo y gastos comunes directos, menos reembolsos; un gasto desde la cuenta común no vuelve a contarse como aportación. El restante del sueldo no es dinero libre garantizado.</p>');
+        '<p class="definition">Transferencias al fondo y gastos comunes directos, menos reembolsos. Las compras comunes en tarjeta personal cuentan como financiación asumida por el titular, aunque aún no se hayan liquidado; un gasto desde la cuenta común no vuelve a contarse como aportación. El restante del sueldo no es dinero libre garantizado.</p>');
     const halves=card("span12",head("Plan por quincena")+
         pairTable(["Periodo","Objetivo hogar",...us.map(u=>u.name+" · objetivo / aportado"),"Falta hogar"],[0,1].map(i=>{
             const a=us.reduce((n,u)=>n+u.halves[i].contribution,0);
@@ -55,11 +55,14 @@ function pairView(d){
     const compensation=card("span12",head("Equilibrio de aportaciones reales")+
         pairTable(["Integrante","Aportado","Parte proporcional de lo aportado","Diferencia"],us.map(u=>[esc(u.name),mx(u.contribution),pairMoney(u.target),pairMoney(u.balance)]))+
         '<p class="definition">Una diferencia positiva indica una aportación superior a su proporción real, independiente del objetivo mensual. Una negativa indica una contribución menor. Es una referencia para ajustar próximas aportaciones, no una deuda ni una liquidación automática. Si la financiación neta total es negativa, no se calcula la compensación.</p>');
+    const creditReference=d.credit?.cards?.length?card("span12",head("Reparto orientativo del pago de tarjetas comunes")+
+        pairTable(["Integrante","Parte del pago pendiente de tarjetas del mes"],us.map(u=>[esc(u.name),pairMoney(u.ratio===null?null:u.id===us[0].id?Math.round(d.credit.pending*u.ratio):d.credit.pending-Math.round(d.credit.pending*us[0].ratio))]))+
+        '<p class="definition">Referencia de liquidez sobre los estados de cuenta vigentes, separada del objetivo mensual de consumo. No añade otra vez compras ya incluidas en presupuestos o recurrentes; acuerden qué parte cubrir con el fondo común existente.</p>'):"";
     const history=card("span12",head("Historial de financiación · 6 meses")+
         pairTable(["Mes",...us.map(u=>u.name),"Total"],[...d.history].reverse().map(h=>[pairButton(pairMonthLabel(h.month),"month",'data-month="'+h.month+'"'),...h.contributions.map(mx),mx(h.total)]))+
         '<p class="definition">Consulta un mes para ver su propio plan y aportaciones. Los totales se recalculan a partir de movimientos vigentes y correcciones.</p>');
     return '<div class="dashboardbar"><span class="muted">Plan compartido · MXN</span>'+(!p.items.length&&d.month>"2000-01"?pairButton("Copiar presupuestos y metas del mes anterior","copy"):"")+'</div>'+
-        '<div class="grid">'+hero+breakdown+persons+halves+rec+budget+savings+compensation+history+'</div>';
+        '<div class="grid">'+hero+breakdown+persons+halves+rec+budget+savings+creditOverviewBox(d.credit)+creditReference+compensation+history+'</div>';
 }
 
 function bindPair(){

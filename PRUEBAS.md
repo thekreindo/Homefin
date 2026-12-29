@@ -1,4 +1,4 @@
-# Verificación v0.3
+# Verificación v0.4
 Ejecutar desde la carpeta del proyecto, en un entorno con Python 3.10+ y las dependencias de requirements.txt más httpx:
 ```
 python -m pip install -r requirements.txt httpx
@@ -6,7 +6,7 @@ python -m unittest discover -v
 ```
 En Windows, después de iniciar la aplicación una vez, se puede utilizar `.venv\Scripts\python.exe` en vez de `python`. Las pruebas crean bases temporales y no utilizan data/hogar.sqlite3.
 
-Resultados de desarrollo (Linux, Python 3.12): 22 pruebas aprobadas.
+Resultados de desarrollo (Linux, Python 3.12): 28 pruebas aprobadas.
 - Flujo original: cuentas, privacidad, aportaciones, CSV, saldos, CSRF, anulación, sesiones.
 - Migración aditiva desde el esquema v0.1: igualdad de filas de las seis tablas originales, respaldo previo verificado, versión y segunda ejecución sin respaldo adicional.
 - Calendario, ausencia de débito automático, validación de vencimiento, confirmación concurrente, coincidencia CSV con descripción distinta, reversión por anulación.
@@ -28,6 +28,12 @@ Resultados de desarrollo (Linux, Python 3.12): 22 pruebas aprobadas.
 - Proporciones mensuales guardadas, edición compartida, copia sin duplicados y eliminación de elementos del plan.
 - Redondeo de centavos, sueldo cero, transacciones futuras, autorización y protección CSRF.
 - Migración v0.2.2 a v0.3: integridad, respaldo verificado, tablas, pagos y saldos anteriores preservados.
+- Tarjetas como deuda, liquidez y patrimonio neto separado; devoluciones, transferencias, aportaciones compartidas y privacidad.
+- Pago parcial, duplicado, vínculo, desvínculo y anulación; calendario y Pareja.
+- PDF sintético de texto con formato universal, detección de campos y filas MSI/con intereses, revisión atómica, fechas y redondeo exacto.
+- Cargos CSV revisados, duplicados, bloqueo de pagos como ingresos y eliminación segura.
+- Autorización, corrección y eliminación de tarjeta, archivo bloqueado si hay deuda.
+- Migración v0.3 a v0.4, tablas, planes previos, respaldo e integridad.
 - Comprobación sintáctica JavaScript y prueba básica de renderizado de funciones de calendario, reglas, tarjetas de cuenta, edición, conciliación e indicadores con Node.
 
-Limitación: el ejecutable Chromium no estaba instalado completamente en el entorno, por lo que la prueba end-to-end real del navegador no pudo ejecutarse. No se ha validado todavía el arranque con los archivos .bat ni el diseño visual en una PC Windows 11. Antes de introducir datos reales, prueba ambos perfiles y realiza una copia de seguridad.
+Limitación: el ejecutable Chromium no estaba instalado completamente en el entorno, por lo que la prueba end-to-end real del navegador no pudo ejecutarse. No se ha validado todavía el arranque con los archivos .bat ni el diseño visual en una PC Windows 11. Los PDF de BBVA y Banamex reales todavía no están validados; las pruebas usan documentos sintéticos. Antes de introducir datos reales, prueba ambos perfiles y realiza una copia de seguridad.

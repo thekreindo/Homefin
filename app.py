@@ -1,4 +1,4 @@
-"""Hogar Local v0.3. Local-only HTTP application. Never expose to the Internet."""
+"""Hogar Local v0.4. Local-only HTTP application. Never expose to the Internet."""
 from __future__ import annotations
 import csv, hashlib, hmac, io, json, os, re, secrets, sqlite3, time
 from datetime import date, datetime, timedelta
@@ -31,9 +31,9 @@ def conn():
 def initialize():
     with conn() as c:
         version=c.execute("PRAGMA user_version").fetchone()[0]
-        if version>5:raise RuntimeError("La base pertenece a una versión posterior.")
-        if version<5 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
-            dest=DATA/"respaldos"/("antes-v03-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
+        if version>6:raise RuntimeError("La base pertenece a una versión posterior.")
+        if version<6 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+            dest=DATA/"respaldos"/("antes-v04-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
             dest.parent.mkdir(parents=True,exist_ok=True)
             with sqlite3.connect(dest) as backup:
                 c.backup(backup)
@@ -61,13 +61,18 @@ def initialize():
         CREATE TABLE IF NOT EXISTS pair_months(month TEXT PRIMARY KEY,first_user INTEGER NOT NULL REFERENCES users(id),second_user INTEGER NOT NULL REFERENCES users(id),first_salary INTEGER NOT NULL CHECK(first_salary>=0),second_salary INTEGER NOT NULL CHECK(second_salary>=0),prior_funds INTEGER NOT NULL DEFAULT 0 CHECK(prior_funds>=0),updated_by INTEGER NOT NULL REFERENCES users(id),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS pair_plan_items(id INTEGER PRIMARY KEY AUTOINCREMENT,month TEXT NOT NULL REFERENCES pair_months(month),kind TEXT NOT NULL CHECK(kind IN ('budget','saving')),name TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),created_by INTEGER NOT NULL REFERENCES users(id),updated_by INTEGER NOT NULL REFERENCES users(id),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE INDEX IF NOT EXISTS ix_pair_items_month ON pair_plan_items(month,kind,id);
+        CREATE TABLE IF NOT EXISTS credit_cards(account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, bank TEXT NOT NULL, last4 TEXT NOT NULL, credit_limit INTEGER NOT NULL CHECK(credit_limit>0), cut_day INTEGER NOT NULL CHECK(cut_day BETWEEN 1 AND 31), due_day INTEGER NOT NULL CHECK(due_day BETWEEN 1 AND 31));
+        CREATE TABLE IF NOT EXISTS credit_statements(id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES credit_cards(account_id),cut_date TEXT NOT NULL,due_date TEXT NOT NULL,statement_balance INTEGER NOT NULL,minimum INTEGER NOT NULL CHECK(minimum>=0),minimum_plus INTEGER CHECK(minimum_plus>=0),no_interest INTEGER NOT NULL CHECK(no_interest>=0),created_by INTEGER NOT NULL REFERENCES users(id),source_hash TEXT,UNIQUE(account_id,cut_date),UNIQUE(account_id,source_hash));
+        CREATE TABLE IF NOT EXISTS credit_payment_links(statement_id INTEGER NOT NULL REFERENCES credit_statements(id),transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id),PRIMARY KEY(statement_id,transaction_id));
+        CREATE TABLE IF NOT EXISTS credit_plans(id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES credit_cards(account_id),ref TEXT NOT NULL,name TEXT NOT NULL,original INTEGER NOT NULL CHECK(original>0),installments INTEGER NOT NULL CHECK(installments BETWEEN 2 AND 120),billed INTEGER NOT NULL CHECK(billed>=0 AND billed<=installments),next_due TEXT NOT NULL,plan_type TEXT NOT NULL DEFAULT 'msi' CHECK(plan_type IN ('msi','fixed')),monthly_payment INTEGER CHECK(monthly_payment>0),principal_pending INTEGER CHECK(principal_pending>=0),updated_by INTEGER NOT NULL REFERENCES users(id),UNIQUE(account_id,ref));
+        CREATE TABLE IF NOT EXISTS credit_import_rows(id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES credit_cards(account_id),statement_id INTEGER NOT NULL REFERENCES credit_statements(id),row_key TEXT NOT NULL,transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id),UNIQUE(account_id,row_key));
         CREATE TABLE IF NOT EXISTS edit_history(id INTEGER PRIMARY KEY,actor INTEGER NOT NULL REFERENCES users(id),event TEXT NOT NULL,ref_id INTEGER NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         """)
         for r in c.execute("""SELECT p.transaction_id,p.rule_id,p.due_date,r.name,r.amount,r.category,r.account_id,r.variable,r.frequency,r.reminder_days
             FROM recurring_payments p JOIN recurring r ON r.id=p.rule_id LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id WHERE s.transaction_id IS NULL""").fetchall():
             details={k:r[k] for k in ("name","amount","category","account_id","variable","frequency","reminder_days")}
             c.execute("INSERT INTO recurring_paid_snapshot VALUES(?,?,?,?,?)",(r["transaction_id"],r["rule_id"],r["due_date"],r["due_date"],json.dumps(details,ensure_ascii=False)))
-        c.execute("PRAGMA user_version=5")
+        c.execute("PRAGMA user_version=6")
         c.execute("COMMIT")
 initialize()
 
@@ -138,13 +143,18 @@ def check_transaction(c,d,uid,old=None):
     if scope not in {"personal","shared"}:error("Ámbito inválido")
     if a["scope"]=="shared" and scope!="shared":error("Una cuenta común requiere ámbito compartido.")
     dt=valid_date(d.get("date"))
+    if a["kind"]=="credito" and dt>date.today().isoformat():error("Los movimientos de tarjeta deben ser reales, no futuros.")
     if dt<a["opening_date"]:error("La fecha es anterior al saldo inicial de la cuenta.")
     target=None
+    if a["kind"]=="credito" and kind=="transfer":error("No se admiten disposiciones de efectivo ni transferencias desde tarjetas en esta versión.")
+    if a["kind"]=="credito" and kind=="income" and d.get("category")!="Devolución de tarjeta":error("Para devoluciones de una tarjeta usa la categoría Devolución de tarjeta; los abonos se registran como transferencias.")
     if kind=="transfer":
         t=read_account(c,d.get("target_id"),uid,active=True,previous_id=old["target_id"] if old else None)
         if t["id"]==a["id"]:error("Elige dos cuentas diferentes.")
+        if t["kind"]=="credito" and dt>date.today().isoformat():error("Los abonos de tarjeta deben ser reales, no futuros.")
         if dt<t["opening_date"]:error("Fecha anterior al saldo inicial de la cuenta destino.")
         target=t["id"]
+        if t["kind"]=="credito" and t["scope"]=="personal" and a["scope"]=="shared":error("No se admite pagar una tarjeta personal directamente con el fondo común; registra primero un reembolso al titular.")
         expected="shared" if "shared" in (a["scope"],t["scope"]) else "personal"
         if scope!=expected:error("El ámbito de transferencia debe corresponder a las cuentas.")
     amount=cents(d.get("amount"),True)
@@ -240,6 +250,7 @@ def account_rule_refs(c,id):
         AND (r.account_id=? OR EXISTS(SELECT 1 FROM recurring_overrides o WHERE o.rule_id=r.id AND o.account_id=?)) ORDER BY r.id""",(id,id)).fetchall()
 
 def account_can_delete(c,id):
+    if c.execute("SELECT 1 FROM credit_statements WHERE account_id=? UNION ALL SELECT 1 FROM credit_plans WHERE account_id=?",(id,id)).fetchone():return False
     if c.execute("""SELECT 1 FROM transactions WHERE account_id=? OR target_id=? UNION ALL
         SELECT 1 FROM account_adjustments WHERE account_id=? UNION ALL SELECT 1 FROM recurring WHERE account_id=? UNION ALL
         SELECT 1 FROM recurring_overrides WHERE account_id=? LIMIT 1""",(id,id,id,id,id)).fetchone():return False
@@ -266,7 +277,7 @@ def create_account(d:dict,request:Request):
         cur=c.execute("INSERT INTO accounts(id,owner,name,kind,opening,opening_date,scope) VALUES(?,?,?,?,?,?,?)",(next_id,u["id"] if scope=="personal" else None,name,kind,opening,dt,scope));remember(c,u["id"],"create_account",cur.lastrowid)
     return {"id":cur.lastrowid}
 def movements(c,uid,scope,month):
-    return [dict(r) for r in c.execute("""SELECT t.id,t.date,t.kind,t.amount,t.category,t.description,t.scope,t.created_by,t.source,CASE WHEN a.owner IS NULL OR a.owner=? THEN a.name ELSE 'Cuenta personal de la pareja' END account,CASE WHEN b.owner IS NULL OR b.owner=? THEN b.name ELSE 'Cuenta personal de la pareja' END target FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN accounts b ON b.id=t.target_id WHERE t.voided=0 AND t.scope=? AND (t.scope='shared' OR t.created_by=?) AND substr(t.date,1,7)=? ORDER BY t.date DESC,t.id DESC""",(uid,uid,scope,uid,month))]
+    return [dict(r) for r in c.execute("""SELECT t.id,t.date,t.kind,t.amount,t.category,t.description,t.scope,t.created_by,t.source,a.kind account_kind,CASE WHEN a.owner IS NULL OR a.owner=? THEN a.name ELSE 'Cuenta personal de la pareja' END account,CASE WHEN b.owner IS NULL OR b.owner=? THEN b.name ELSE 'Cuenta personal de la pareja' END target FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN accounts b ON b.id=t.target_id WHERE t.voided=0 AND t.scope=? AND (t.scope='shared' OR t.created_by=?) AND substr(t.date,1,7)=? ORDER BY t.date DESC,t.id DESC""",(uid,uid,scope,uid,month))]
 def month_ok(m):
     if not isinstance(m,str) or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])",m):error("Periodo inválido")
     return m
@@ -282,6 +293,11 @@ def create_movement(d:dict,request:Request):
         c.execute("BEGIN IMMEDIATE")
         t=check_transaction(c,d,u["id"])
         if t["kind"]=="expense" and recurring_duplicate(c,t) and d.get("allow_duplicates") is not True:error("Posible pago recurrente ya registrado. Revisa el calendario o confirma que es otro gasto.",409)
+        if t["kind"] in ("expense","income") and c.execute("SELECT 1 FROM accounts WHERE id=? AND kind='credito'",(t["account_id"],)).fetchone():
+            if c.execute("SELECT 1 FROM transactions WHERE voided=0 AND account_id=? AND kind=? AND date=? AND amount=?",(t["account_id"],t["kind"],t["date"],t["amount"])).fetchone() and d.get("allow_duplicates") is not True:error("Posible cargo o devolución duplicado. Revisa Movimientos.",409)
+        if t["kind"]=="transfer" and c.execute("SELECT 1 FROM accounts WHERE id=? AND kind='credito'",(t["target_id"],)).fetchone():
+            if t["date"]>date.today().isoformat():error("El abono debe corresponder a un pago realizado.")
+            if c.execute("SELECT 1 FROM transactions WHERE kind='transfer' AND voided=0 AND account_id=? AND target_id=? AND date=? AND amount=?",(t["account_id"],t["target_id"],t["date"],t["amount"])).fetchone() and d.get("allow_duplicates") is not True:error("Posible abono duplicado. Revisa Movimientos.",409)
         id=insert_transaction(c,t,u["id"])
     return {"id":id}
 @APP.delete("/api/movements/{id}")
@@ -291,6 +307,8 @@ def void_movement(id:int,request:Request):
         c.execute("BEGIN IMMEDIATE")
         cur=c.execute("UPDATE transactions SET voided=1 WHERE id=? AND created_by=? AND voided=0",(id,u["id"]))
         if not cur.rowcount:error("Movimiento no disponible",404)
+        c.execute("DELETE FROM credit_payment_links WHERE transaction_id=?",(id,))
+        c.execute("DELETE FROM credit_import_rows WHERE transaction_id=?",(id,))
         link=c.execute("SELECT * FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
         if link:record_edit(c,u["id"],"unlink_voided_payment",id,dict(link),{})
         c.execute("DELETE FROM recurring_payments WHERE transaction_id=?",(id,))
@@ -302,17 +320,19 @@ def summary(request:Request,scope:str="shared",month:str="2026-12"):
     if scope not in {"shared","personal"}:error("Ámbito inválido")
     with conn() as c:
         rows=movements(c,u["id"],scope,month)
-        income=sum(r["amount"] for r in rows if r["kind"]=="income")
-        expense=sum(r["amount"] for r in rows if r["kind"]=="expense")
+        income=sum(r["amount"] for r in rows if r["kind"]=="income" and r["account_kind"]!="credito")
+        expense=sum(r["amount"]*(1 if r["kind"]=="expense" else -1) for r in rows if r["kind"]=="expense" or (r["kind"]=="income" and r["account_kind"]=="credito"))
         cats={}
         for r in rows:
             if r["kind"]=="expense":cats[r["category"]]=cats.get(r["category"],0)+r["amount"]
+            elif r["kind"]=="income" and r["account_kind"]=="credito":cats[r["category"]]=cats.get(r["category"],0)-r["amount"]
     ac=[a for a in accounts(request) if a["scope"]==scope]
     with conn() as c:
         plan=planning_totals(c,u["id"],scope,month)
+        credit=credit_overview(c,u["id"],scope,month)
         adjustments=c.execute("""SELECT COALESCE(SUM(x.delta),0) FROM account_adjustments x JOIN accounts a ON a.id=x.account_id
             WHERE a.scope=? AND (a.scope='shared' OR a.owner=?) AND substr(x.date,1,7)=?""",(scope,u["id"],month)).fetchone()[0]
-    return {"planning":plan,"adjustments":adjustments,"archived_balance":sum(a["balance"] for a in ac if a["archived"]),"active_liquid":sum(a["balance"] for a in ac if not a["archived"]),"income":income,"expense":expense,"net":income-expense,"liquid":sum(a["balance"] for a in ac),"categories":sorted(cats.items(),key=lambda x:-x[1]),"accounts":ac,"recent":rows[:5]}
+    return {"credit":credit,"net_worth":sum(a["balance"] for a in ac),"credit_debt":sum(max(0,-a["balance"]) for a in ac if a["kind"]=="credito"),"planning":plan,"adjustments":adjustments,"archived_balance":sum(a["balance"] for a in ac if a["archived"] and a["kind"]!="credito"),"active_liquid":sum(a["balance"] for a in ac if not a["archived"] and a["kind"]!="credito"),"income":income,"expense":expense,"net":income-expense,"liquid":sum(a["balance"] for a in ac if a["kind"]!="credito"),"categories":sorted(cats.items(),key=lambda x:-x[1]),"accounts":ac,"recent":rows[:5]}
 # The household plan is intentionally separate from the cash ledger.
 def pair_month(month):
     first,last=month_bounds(month)
@@ -344,7 +364,7 @@ def pair_policy(c,month,uid,create=False):
 
 def financing_rows(c,first,last):
     # No future-dated entries or adjustments. Only genuine shared movements.
-    return c.execute("""SELECT t.date,t.kind,t.amount,t.category,a.owner src_owner,a.scope src_scope,b.owner dst_owner,b.scope dst_scope,
+    return c.execute("""SELECT t.date,t.kind,t.amount,t.category,a.owner src_owner,a.scope src_scope,a.kind src_kind,b.owner dst_owner,b.scope dst_scope,
         CASE WHEN p.transaction_id IS NULL THEN 0 ELSE 1 END recurring
         FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN accounts b ON b.id=t.target_id
         LEFT JOIN recurring_payments p ON p.transaction_id=t.id
@@ -356,6 +376,7 @@ def financing(rows,ids):
     for r in rows:
         id=None;kind=None;amount=r["amount"]
         if r["kind"]=="expense" and r["src_scope"]=="personal":id=r["src_owner"];kind="direct"
+        elif r["kind"]=="income" and r["src_kind"]=="credito" and r["src_scope"]=="personal":id=r["src_owner"];kind="refunds"
         elif r["kind"]=="transfer" and r["src_scope"]=="personal" and r["dst_scope"]=="shared":id=r["src_owner"];kind="transfers"
         elif r["kind"]=="transfer" and r["src_scope"]=="shared" and r["dst_scope"]=="personal":id=r["dst_owner"];kind="refunds"
         if id in result:
@@ -376,10 +397,10 @@ def build_pair(c,uid,month):
     # Actual expenses by date, excluding linked recurring payments from variable budgets.
     variable={};recurring_spent=0
     for r in rows:
-        if r["kind"]!="expense":continue
+        if r["kind"]!="expense" and not (r["kind"]=="income" and r["src_kind"]=="credito"):continue
         if r["recurring"]:recurring_spent+=r["amount"];continue
         key=r["category"].strip().casefold()
-        entry=variable.setdefault(key,{"category":r["category"],"amount":0});entry["amount"]+=r["amount"]
+        entry=variable.setdefault(key,{"category":r["category"],"amount":0});entry["amount"]+=r["amount"] if r["kind"]=="expense" else -r["amount"]
     items=[dict(x) for x in c.execute("SELECT id,kind,name,amount FROM pair_plan_items WHERE month=? ORDER BY kind,id",(month,))]
     budgets=[];savings=[];budget_keys=set();cumulative=0;prev=[0,0]
     for x in items:
@@ -427,7 +448,7 @@ def build_pair(c,uid,month):
         for m in months:
             f=financing(by_month.get(m,[]),ids)
             history.append({"month":m,"contributions":[f[id]["total"] for id in ids],"total":sum(f[id]["total"] for id in ids)})
-    return {"month":month,"users":us,"total":total,"policy":"Aportaciones netas registradas por fecha real. El objetivo se calcula sobre el plan del mes, sin generar pagos.",
+    return {"credit":credit_overview(c,uid,"shared",month),"month":month,"users":us,"total":total,"policy":"Aportaciones netas registradas por fecha real. El objetivo se calcula sobre el plan del mes, sin generar pagos.",
         "policy_fixed":bool(policy),"policy_updated_at":policy["updated_at"] if policy else None,
         "plan":{"items":items,"budgets":budgets,"savings":savings,"unbudgeted":unbudgeted,"recurring":rec,
             "recurring_total":sum(rec_halves),"recurring_paid_due":paid_due,"recurring_spent":recurring_spent,
@@ -514,6 +535,7 @@ def copy_pair_plan(d:dict,request:Request):
     return {"ok":True,"count":len(rows)}
 
 def csv_rows(c,d,uid):
+    if read_account(c,d.get("account_id"),uid)["kind"]=="credito":error("Importa los estados de tarjeta desde Tarjetas, no desde el CSV de cuentas.")
     raw=d.get("csv")
     if not isinstance(raw,str) or len(raw.encode())>1_000_000:error("CSV limitado a 1 MB.")
     try:
@@ -678,7 +700,7 @@ def planning_totals(c,uid,scope,month):
 @APP.get("/api/recurring")
 def list_recurring(request:Request,scope:str="shared",month:str=date.today().isoformat()[:7]):
     u=get_user(request);scope_ok(scope)
-    with conn() as c:return schedule(c,u["id"],scope,month)
+    with conn() as c:return schedule(c,u["id"],scope,month)|{"credit":credit_overview(c,u["id"],scope,month)}
 
 @APP.post("/api/recurring")
 def create_recurring(d:dict,request:Request):
@@ -905,6 +927,7 @@ def edit_account(id:int,d:dict,request:Request):
     if not isinstance(kind,str) or kind not in TYPES:error("Tipo inválido.")
     with conn() as c:
         c.execute("BEGIN IMMEDIATE");a=read_account(c,id,uid)
+        if a["kind"]=="credito":error("Edita la tarjeta desde la pestaña Tarjetas.")
         opening=a["opening"]
         if "opening" in d:
             opening=cents(d["opening"])
@@ -985,6 +1008,7 @@ def account_state(id:int,d:dict,request:Request):
         c.execute("BEGIN IMMEDIATE");a=read_account(c,id,uid)
         if action=="archive":
             if a["archived"]:error("La cuenta ya está archivada.",409)
+            if a["kind"]=="credito" and (account_balance(c,id)["balance"]!=0 or c.execute("SELECT 1 FROM credit_plans WHERE account_id=? AND billed<installments",(id,)).fetchone()):error("Liquida el saldo y completa las mensualidades antes de archivar la tarjeta.",409)
             if account_rule_refs(c,id):error("Reasigna o archiva primero sus gastos recurrentes asociados.",409)
             archived=1
         elif action=="restore":
@@ -1021,6 +1045,7 @@ def edit_movement(id:int,d:dict,request:Request):
         old=c.execute("SELECT * FROM transactions WHERE id=? AND created_by=? AND voided=0",(id,uid)).fetchone()
         if not old:error("Movimiento no disponible",404)
         t=check_transaction(c,d,uid,old=old)
+        if c.execute("SELECT 1 FROM credit_payment_links WHERE transaction_id=? UNION ALL SELECT 1 FROM credit_import_rows WHERE transaction_id=?",(id,id)).fetchone() and any(t[k]!=old[k] for k in ("date","kind","amount","account_id","target_id","scope")):error("Movimiento vinculado a un estado de cuenta. Desvincula el abono o anula y vuelve a importar el cargo para corregir sus datos financieros.",409)
         linked=c.execute("SELECT 1 FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
         if linked and (t["kind"]!="expense" or t["scope"]!=old["scope"] or t["date"]>date.today().isoformat()):error("El pago vinculado debe seguir siendo un gasto del mismo ámbito y fecha no futura.")
         key=("account_id","date","kind","amount","target_id")
@@ -1029,3 +1054,7 @@ def edit_movement(id:int,d:dict,request:Request):
         c.execute("UPDATE transactions SET "+",".join(k+"=?" for k in fields)+" WHERE id=?",(*[t[k] for k in fields],id))
         record_edit(c,uid,"edit_transaction",id,dict(old),t)
     return {"id":id,"ok":True}
+
+# Credit account endpoints share the existing transaction ledger.
+from credit import register_credit
+credit_overview=register_credit(APP, globals())

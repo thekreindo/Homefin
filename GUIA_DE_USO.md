@@ -1,7 +1,7 @@
-# Hogar Local v0.3 · Guía de primer uso y uso diario
+# Hogar Local v0.4 · Guía de primer uso y uso diario
 
 ## Antes de empezar
-Si ya utilizas v0.1, v0.2, v0.2.1 o v0.2.2, sigue primero **Actualizar desde v0.1, v0.2, v0.2.1 o v0.2.2** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
+Si ya utilizas v0.1, v0.2, v0.2.1, v0.2.2 o v0.3, sigue primero **Actualizar desde v0.1, v0.2, v0.2.1, v0.2.2 o v0.3** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
 
 Practica con información ficticia antes de registrar datos reales. No publiques el servidor ni compartas la base de datos; el administrador de Windows puede leerla.
 
@@ -76,6 +76,18 @@ Ejemplo ficticio: si el hogar necesita $12,000 y las proporciones son 60% y 40%,
 
 Los saldos y metas no se modifican al planificar. Los gastos reales pueden exceder el plan, y los atrasos de meses anteriores se muestran aparte. Las metas de ahorro todavía no tienen seguimiento de saldo acumulado ni asignación automática de fondos.
 
+## Tarjetas de crédito: primer uso y rutina mensual
+
+1. En **Tarjetas → Nueva tarjeta**, selecciona el ámbito Personal u Hogar. Registra la línea de crédito, banco, alias, días de corte y vencimiento, y deuda inicial facturada anterior a los movimientos que importarás. No registres números completos ni claves.
+2. Selecciona **Importar estado PDF** y sube el archivo descargado del banco. Espera la extracción y revisa fechas, saldo informado, mínimo y pago para no generar intereses.
+3. En **Mensualidades detectadas**, marca las compras que reconozcas y confirma sus importes y número de mensualidad. Para un plan a meses sin intereses de $12,000 a 12 meses, si el corte trae la cuota 4/12, la aplicación proyecta ocho mensualidades de $1,000. Para pagos fijos con intereses, usa el importe mensual del banco. Si no aparece una compra, usa **+ Compra a meses**. En el siguiente corte utiliza la misma referencia para actualizarla.
+4. Guarda y revisa **Importar cargos CSV** si se generó un borrador del PDF. Confirma solo cargos reales no registrados, y corrige categorías y ámbitos. Los cargos de MSI corresponden a la mensualidad facturada, no al valor original completo. Los abonos son transferencias, no ingresos.
+5. Consulta **Calendario** para el corte, vencimiento y futuros pagos estimados. Consulta **Inicio** para deuda facturada y liquidez; **Pareja** para las obligaciones de tarjetas comunes y referencias proporcionales, separadas del presupuesto de consumo.
+6. Cuando pagues, pulsa **Abonos** en el estado correspondiente. Vincula la transferencia que ya registraste, o registra una nueva desde la cuenta que realmente pagó. Si pagas de forma parcial, el faltante se actualizará. No hagas ambas operaciones para el mismo pago.
+7. Si cometiste un error, puedes editar tarjeta, estado o plan, desvincular un abono sin borrar el movimiento, o anular un movimiento incorrecto. Para conciliar deuda facturada usa Conciliar. No se crean ingresos o gastos ficticios.
+
+La detección PDF orientada a BBVA y Banamex requiere revisión (los formatos reales aún no se han validado). Los archivos escaneados y protegidos no se reconocen. Si faltan datos, captura o corrige manualmente; no adivines saldos, tasas ni fechas.
+
 ## Rutina sugerida
 - **Diariamente:** registra los gastos no importados y confirma compromisos pagados. No registres transferencias como gastos.
 - **Semanalmente:** revisa vencidos, importa CSV, comprueba duplicados y compara saldos. Haz un respaldo.
@@ -83,4 +95,4 @@ Los saldos y metas no se modifican al planificar. Los gastos reales pueden exced
 - **Mensualmente:** revisa gastos y aportaciones proporcionales en Pareja. La financiación neta proviene de aportaciones y gastos compartidos ya pagados desde cuentas personales; el gasto desde cuenta común no cuenta dos veces. Fija o revisa las proporciones guardadas, prepara el plan del siguiente mes y revisa los gastos no presupuestados. No existe liquidación automática.
 
 ## Respaldo
-Ejecuta Crear_Respaldo.bat; conserva la copia en un lugar privado. Lee LEEME.md para restauración, requisitos, CSV y limitaciones. Las notificaciones aparecen solo al consultar Hogar Local. Tarjetas de crédito, MSI, presupuestos avanzados y seguimiento de ahorro acumulado aún están pendientes.
+Ejecuta Crear_Respaldo.bat; conserva la copia en un lugar privado. Lee LEEME.md para restauración, requisitos, CSV y limitaciones. Las notificaciones aparecen solo al consultar Hogar Local. OCR, préstamos y seguimiento de ahorro acumulado aún están pendientes.
