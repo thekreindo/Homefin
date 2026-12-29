@@ -1,4 +1,4 @@
-# Verificación v0.4
+# Verificación v0.5
 Ejecutar desde la carpeta del proyecto, en un entorno con Python 3.10+ y las dependencias de requirements.txt más httpx:
 ```
 python -m pip install -r requirements.txt httpx
@@ -6,7 +6,7 @@ python -m unittest discover -v
 ```
 En Windows, después de iniciar la aplicación una vez, se puede utilizar `.venv\Scripts\python.exe` en vez de `python`. Las pruebas crean bases temporales y no utilizan data/hogar.sqlite3.
 
-Resultados de desarrollo (Linux, Python 3.12): 28 pruebas aprobadas.
+Resultados de desarrollo (Linux, Python 3.12): 35 pruebas aprobadas.
 - Flujo original: cuentas, privacidad, aportaciones, CSV, saldos, CSRF, anulación, sesiones.
 - Migración aditiva desde el esquema v0.1: igualdad de filas de las seis tablas originales, respaldo previo verificado, versión y segunda ejecución sin respaldo adicional.
 - Calendario, ausencia de débito automático, validación de vencimiento, confirmación concurrente, coincidencia CSV con descripción distinta, reversión por anulación.
@@ -34,6 +34,12 @@ Resultados de desarrollo (Linux, Python 3.12): 28 pruebas aprobadas.
 - Cargos CSV revisados, duplicados, bloqueo de pagos como ingresos y eliminación segura.
 - Autorización, corrección y eliminación de tarjeta, archivo bloqueado si hay deuda.
 - Migración v0.3 a v0.4, tablas, planes previos, respaldo e integridad.
+- Proyección de liquidez, ingreso quincenal, privacidad, gastos comunes, reglas de tarjeta, fecha de corte y no duplicación.
+- PDF sintético BBVA débito con conciliación, selección, importación idempotente, vínculos y permisos.
+- PDF sintético BBVA crédito con tablas por posición, fecha de pago, cuotas corrientes y finales.
+- Proyección de MSI con principal pendiente y pago informado por banco.
+- Migración desde v0.4, conservación de todas las filas, estados y respaldo.
+- Validación privada de los formatos BBVA débito y crédito contra los estados y reporte original. Los documentos reales, descripciones, datos y montos no forman parte del código ni las pruebas del repositorio.
 - Comprobación sintáctica JavaScript y prueba básica de renderizado de funciones de calendario, reglas, tarjetas de cuenta, edición, conciliación e indicadores con Node.
 
-Limitación: el ejecutable Chromium no estaba instalado completamente en el entorno, por lo que la prueba end-to-end real del navegador no pudo ejecutarse. No se ha validado todavía el arranque con los archivos .bat ni el diseño visual en una PC Windows 11. Los PDF de BBVA y Banamex reales todavía no están validados; las pruebas usan documentos sintéticos. Antes de introducir datos reales, prueba ambos perfiles y realiza una copia de seguridad.
+Limitación: el ejecutable Chromium no estaba instalado completamente en el entorno, por lo que la prueba end-to-end real del navegador no pudo ejecutarse. No se ha validado todavía el arranque con los archivos .bat ni el diseño visual en una PC Windows 11. Los tests del repositorio usan datos sintéticos. El formato observado de BBVA fue comprobado privadamente; aún no se han validado los PDF reales de Banamex ni todas las variantes de BBVA. Antes de introducir datos reales, prueba ambos perfiles y realiza una copia de seguridad.

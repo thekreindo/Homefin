@@ -1,7 +1,7 @@
-# Hogar Local v0.4 · Guía de primer uso y uso diario
+# Hogar Local v0.5 · Guía de primer uso y uso diario
 
 ## Antes de empezar
-Si ya utilizas v0.1, v0.2, v0.2.1, v0.2.2 o v0.3, sigue primero **Actualizar desde v0.1, v0.2, v0.2.1, v0.2.2 o v0.3** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
+Si ya utilizas v0.1, v0.2, v0.2.1, v0.2.2, v0.3 o v0.4, sigue primero **Actualizar desde v0.1, v0.2, v0.2.1, v0.2.2, v0.3 o v0.4** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
 
 Practica con información ficticia antes de registrar datos reales. No publiques el servidor ni compartas la base de datos; el administrador de Windows puede leerla.
 
@@ -86,7 +86,22 @@ Los saldos y metas no se modifican al planificar. Los gastos reales pueden exced
 6. Cuando pagues, pulsa **Abonos** en el estado correspondiente. Vincula la transferencia que ya registraste, o registra una nueva desde la cuenta que realmente pagó. Si pagas de forma parcial, el faltante se actualizará. No hagas ambas operaciones para el mismo pago.
 7. Si cometiste un error, puedes editar tarjeta, estado o plan, desvincular un abono sin borrar el movimiento, o anular un movimiento incorrecto. Para conciliar deuda facturada usa Conciliar. No se crean ingresos o gastos ficticios.
 
-La detección PDF orientada a BBVA y Banamex requiere revisión (los formatos reales aún no se han validado). Los archivos escaneados y protegidos no se reconocen. Si faltan datos, captura o corrige manualmente; no adivines saldos, tasas ni fechas.
+La detección PDF orientada a BBVA y Banamex requiere revisión (el formato observado de BBVA se ha validado, Banamex queda pendiente). Los archivos escaneados y protegidos no se reconocen. Si faltan datos, captura o corrige manualmente; no adivines saldos, tasas ni fechas.
+
+## El flujo diario en v0.5
+
+- **Hoy:** elige Personal u Hogar. Mira el saldo líquido, el disponible estimado antes de tu próximo depósito y los próximos pagos. Desde aquí registra gasto, ingreso o transferencia en pocos pasos.
+- **Ingresos programados:** agrega el importe por quincena y cuenta donde recibes el sueldo. Elige 15 y fin de mes, cada 14 días, semanal o mensual según el caso. El monto proyectado no crea un depósito, regístralo cuando llegue.
+- **Calendario:** revisa el saldo agregado estimado al cierre de cada día, además de vencimientos reales y previstos. El cálculo no garantiza dinero libre: no reserva gastos variables no registrados ni metas de ahorro automáticamente.
+- **Cuentas:** verifica efectivo y débito; abre Tarjetas para las deudas. **Pareja:** conserva el presupuesto, recurrentes, ahorro, aportaciones y proporciones de ambos.
+- **Más:** agrupa Tarjetas, Recurrentes, Importar estados y Ajustes. Usa Recurrentes para la renta, luz, internet y suscripciones.
+
+### Importar historial existente
+1. Crea tu cuenta de débito con saldo y fecha de inicio justo antes del primer estado. No uses el saldo actual si importarás los movimientos anteriores.
+2. Más → Importar estados → BBVA Débito. Sube primero el PDF más antiguo. Verifica que se concilie con el saldo final. Clasifica y confirma solo operaciones reconocidas. Si un cargo o depósito es en realidad una transferencia a otra cuenta tuya, selecciona Transferencia. Si está contabilizado, vincula el movimiento existente.
+3. Deja sin clasificar los cargos desconocidos y los retiros que no puedas identificar; se pueden revisar al volver a subir el PDF. No se guardan como gasto por defecto.
+4. Para crédito, abre Más → Tarjetas → Importar estado PDF. Revisa los datos propuestos y las mensualidades; los importes del banco de principal pendiente y cuota permiten mejorar el pronóstico. Los abonos no se importan como ingresos.
+5. No vuelvas a ingresar el total de una compra financiada y su mensualidad como dos gastos. Verifica el saldo de apertura y las filas del estado; confirma únicamente las que estén realmente facturadas.
 
 ## Rutina sugerida
 - **Diariamente:** registra los gastos no importados y confirma compromisos pagados. No registres transferencias como gastos.

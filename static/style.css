@@ -92,3 +92,42 @@ button.primary{background:var(--accent-fill);border-color:var(--accent-fill);col
 .credit-pdf-text{white-space:pre-wrap;overflow:auto;max-height:240px;font-size:12px;padding:12px;border:1px solid var(--border);border-radius:8px}
 .credit-candidate{margin:12px 0;min-width:0;overflow-wrap:anywhere}
 .credit-candidate legend{font-weight:600}
+
+/* Homefin v0.5 daily visual system. Keeps cartuchos as the source of color. */
+.daily-actions{display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap}
+.daily-actions button{min-height:46px;min-width:132px;padding:10px 17px;font-weight:700}
+.daily-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px}
+.daily-hero{background:var(--hero);color:var(--onhero);border:0;display:flex;flex-direction:column;gap:9px;padding:25px;min-height:304px}
+.daily-eyebrow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:650}
+.daily-pill{font-size:12px;border:1px solid #ffffff48;border-radius:30px;padding:5px 10px;color:var(--onhero)}
+.daily-amount{font-size:clamp(33px,5vw,52px);letter-spacing:-2px;line-height:1.1;font-weight:770;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:8px}
+.daily-caption,.daily-hero small{color:var(--heromuted)}
+.runway{height:60px;display:flex;gap:3px;align-items:end;border-bottom:1px solid #ffffff38;margin-top:13px}
+.runway-day{background:var(--heromuted);border-radius:3px 3px 0 0;flex:1;min-width:1px;opacity:.72}
+.runway-day.negative-bar{background:#f4a08d}
+.runway-labels{display:flex;justify-content:space-between;color:var(--heromuted);font-size:11px}
+.daily-hero-bottom{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:auto;border-top:1px solid #ffffff30;padding-top:13px}
+.daily-hero-bottom strong,.daily-two strong{display:block;font-size:clamp(19px,3vw,26px);font-weight:700;font-variant-numeric:tabular-nums}
+.day-event{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);min-width:0}
+.day-event:last-child{border-bottom:0}.day-event .grow{min-width:0;overflow-wrap:anywhere}
+.day-event small{display:block;margin-top:2px;font-size:11px}
+.event-mark{display:grid;place-items:center;background:var(--pale);border-radius:12px;width:37px;height:37px;flex-shrink:0;font-size:20px;font-weight:700;color:var(--dim)}
+.event-mark.incoming{background:var(--soft);color:var(--accent)}
+.event-amount{white-space:nowrap;font-variant-numeric:tabular-nums}
+.daily-note{padding:12px 3px 19px;color:var(--dim);display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:13px}
+.daily-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px}
+.daily-links{display:flex;gap:12px;margin-top:14px;flex-wrap:wrap}
+.daily-calendar-summary{margin-bottom:18px}.daily-calendar-cards{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.daily-calendar-item{min-height:105px;padding:10px;border:1px solid var(--line);border-radius:10px;display:grid;align-content:start;gap:6px;min-width:0;overflow-wrap:anywhere}
+.daily-calendar-item strong,.daily-calendar-item small{display:block}.daily-calendar-item strong{font-size:16px;font-variant-numeric:tabular-nums}
+.daily-calendar-item.cash-risk{border-color:var(--danger)}.daily-calendar-item.cash-risk strong{color:var(--danger)}
+.more-link{width:100%;text-align:left;display:grid;grid-template-columns:1fr auto;gap:5px;border:0;padding:5px;background:none}
+.more-link strong{font-size:18px}.more-link small{grid-row:2;grid-column:1}.more-link span{grid-column:2;grid-row:1/3;align-self:center;color:var(--accent)}
+.import-intro{margin-bottom:16px}.import-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}.import-choices button{text-align:left;padding:15px;display:grid;gap:4px}
+.debit-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.debit-summary div{background:var(--pale);padding:10px;border-radius:8px}.debit-summary strong{display:block;font-variant-numeric:tabular-nums}
+.debit-review{max-height:55vh;overflow:auto}.debit-row{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:1fr 1fr;gap:9px;overflow-wrap:anywhere}.debit-row small{display:block}.debit-row .field{margin:4px 0}
+@media(max-width:800px){.daily-layout{grid-template-columns:1fr}.daily-calendar-cards{grid-template-columns:repeat(3,minmax(0,1fr))}.daily-note{flex-wrap:wrap}}
+@media(max-width:540px){.daily-hero{padding:18px}.daily-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.daily-actions button{min-width:0;padding:8px 5px}.daily-calendar-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.import-choices,.debit-row{grid-template-columns:1fr}.day-event .event-mark{width:29px;height:29px;border-radius:8px}.daily-hero-bottom{gap:8px}}
+
+.quick-categories{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}.quick-categories button{font-size:12px;padding:5px 9px;border-radius:20px}

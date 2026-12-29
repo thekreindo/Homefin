@@ -121,12 +121,12 @@ class MigrationV02Tests(unittest.TestCase):
                     original={t:c.execute("SELECT * FROM "+t).fetchall() for t in tables}
                 app.initialize()
                 with sqlite3.connect(app.DB) as c:
-                    self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0],6)
+                    self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0],7)
                     self.assertEqual(c.execute("PRAGMA integrity_check").fetchone()[0],"ok")
                     for t in tables:self.assertEqual(c.execute("SELECT * FROM "+t).fetchall(),original[t])
                     snap=c.execute("SELECT details FROM recurring_paid_snapshot").fetchone()[0]
                     self.assertEqual(json.loads(snap)["amount"],5000)
-                backups=list((app.DATA/"respaldos").glob("antes-v04-*.sqlite3"));self.assertEqual(len(backups),1)
+                backups=list((app.DATA/"respaldos").glob("antes-v05-*.sqlite3"));self.assertEqual(len(backups),1)
                 with sqlite3.connect(backups[0]) as c:
                     self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0],2)
                     for t in tables:self.assertEqual(c.execute("SELECT * FROM "+t).fetchall(),original[t])

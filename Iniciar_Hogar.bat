@@ -17,7 +17,7 @@ if not exist ".venv\Scripts\python.exe" (
     )
     if errorlevel 1 goto error
 )
-".venv\Scripts\python.exe" -c "import sys;assert sys.version_info >= (3,10);import fastapi,uvicorn,pypdf" >nul 2>&1
+".venv\Scripts\python.exe" -c "import sys;assert sys.version_info >= (3,10);import fastapi,uvicorn,pypdf,fitz" >nul 2>&1
 if errorlevel 1 (
     echo Instalando dependencias por primera vez. Se necesita Internet.
     ".venv\Scripts\python.exe" -m pip install -r requirements.txt

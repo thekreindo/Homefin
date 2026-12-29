@@ -123,12 +123,22 @@ def register_credit(app,g):
         nxt=valid_date(d.get('next_due'))
         typ=d.get('plan_type','msi')
         if typ not in ('msi','fixed'):error('Tipo de plan inválido.')
-        monthly=cents(d.get('monthly_payment'),True) if typ=='fixed' else None
-        principal=nonnegative(d.get('principal_pending')) if typ=='fixed' and d.get('principal_pending') not in (None,'') else None
+        monthly=cents(d.get('monthly_payment'),True) if typ=='fixed' or d.get('monthly_payment') not in (None,'') else None
+        principal=nonnegative(d.get('principal_pending')) if d.get('principal_pending') not in (None,'') else None
         if principal is not None and principal>original:error('El principal no facturado no puede exceder el original.')
+        if typ=='msi' and principal is not None and billed==n and principal!=0:error('Un plan totalmente facturado no puede tener principal futuro.')
         return ref,name,original,n,billed,nxt,typ,monthly,principal
     def plan_amounts(p):
-        return [p['monthly_payment']]*p['installments'] if p['plan_type']=='fixed' else installment_amounts(p['original'],p['installments'])
+        if p['plan_type']=='fixed':return [p['monthly_payment']]*p['installments']
+        n=p['installments'];b=p['billed'];base=installment_amounts(p['original'],n)
+        pending=p['principal_pending']
+        if pending is None or b==n:return base
+        remain=n-b;monthly=p['monthly_payment']
+        # Bank-reported future principal is authoritative. Use the stated payment until
+        # the final residual if feasible, otherwise spread principal evenly.
+        last=pending-(remain-1)*monthly if monthly is not None else 0
+        future=[monthly]*(remain-1)+[last] if monthly is not None and 0<=last<=2*monthly else installment_amounts(pending,remain)
+        return base[:b]+future
     def plans(c,aid):
         out=[]
         for r in c.execute('SELECT * FROM credit_plans WHERE account_id=? ORDER BY id',(aid,)):
@@ -227,7 +237,10 @@ def register_credit(app,g):
             if isinstance(e,ImportError):error('Falta instalar pypdf. Reinicia mediante Iniciar_Hogar.bat.')
             error('No se pudo leer el PDF localmente.')
         if not raw_text.strip():error('El PDF no tiene texto seleccionable. Usa los datos impresos o un CSV; no hay OCR.')
-        return pdf_suggestions(raw_text)|{'text':raw_text,'source_hash':hashlib.sha256(data).hexdigest()}
+        from bank_pdf import read_document
+        try:precise=read_document(data,'credit')
+        except Exception:precise=None
+        return (precise or pdf_suggestions(raw_text))|{'text':raw_text,'source_hash':hashlib.sha256(data).hexdigest()}
     def statement_values(d):
         cut=valid_date(d.get('cut_date'));due=valid_date(d.get('due_date'))
         if cut>date.today().isoformat() or due<cut:error('Fecha de corte futura o vencimiento anterior al corte.')

@@ -141,10 +141,10 @@ class MigrationCredit(unittest.TestCase):
                     rows={t:c.execute("SELECT * FROM "+t).fetchall() for t in tables}
                 app.initialize()
                 with app.conn() as c:
-                    self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],6)
+                    self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],7)
                     for t in tables:self.assertEqual([tuple(r) for r in c.execute("SELECT * FROM "+t)],rows[t])
                     self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
-                self.assertEqual(len(list((app.DATA/'respaldos').glob('antes-v04-*.sqlite3'))),1)
+                self.assertEqual(len(list((app.DATA/'respaldos').glob('antes-v05-*.sqlite3'))),1)
             finally:app.DATA,app.DB=old
 
 if __name__=='__main__':unittest.main()

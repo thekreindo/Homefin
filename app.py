@@ -1,4 +1,4 @@
-"""Hogar Local v0.4. Local-only HTTP application. Never expose to the Internet."""
+"""Hogar Local v0.5. Local-only HTTP application. Never expose to the Internet."""
 from __future__ import annotations
 import csv, hashlib, hmac, io, json, os, re, secrets, sqlite3, time
 from datetime import date, datetime, timedelta
@@ -31,9 +31,9 @@ def conn():
 def initialize():
     with conn() as c:
         version=c.execute("PRAGMA user_version").fetchone()[0]
-        if version>6:raise RuntimeError("La base pertenece a una versión posterior.")
-        if version<6 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
-            dest=DATA/"respaldos"/("antes-v04-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
+        if version>7:raise RuntimeError("La base pertenece a una versión posterior.")
+        if version<7 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+            dest=DATA/"respaldos"/("antes-v05-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
             dest.parent.mkdir(parents=True,exist_ok=True)
             with sqlite3.connect(dest) as backup:
                 c.backup(backup)
@@ -66,13 +66,15 @@ def initialize():
         CREATE TABLE IF NOT EXISTS credit_payment_links(statement_id INTEGER NOT NULL REFERENCES credit_statements(id),transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id),PRIMARY KEY(statement_id,transaction_id));
         CREATE TABLE IF NOT EXISTS credit_plans(id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES credit_cards(account_id),ref TEXT NOT NULL,name TEXT NOT NULL,original INTEGER NOT NULL CHECK(original>0),installments INTEGER NOT NULL CHECK(installments BETWEEN 2 AND 120),billed INTEGER NOT NULL CHECK(billed>=0 AND billed<=installments),next_due TEXT NOT NULL,plan_type TEXT NOT NULL DEFAULT 'msi' CHECK(plan_type IN ('msi','fixed')),monthly_payment INTEGER CHECK(monthly_payment>0),principal_pending INTEGER CHECK(principal_pending>=0),updated_by INTEGER NOT NULL REFERENCES users(id),UNIQUE(account_id,ref));
         CREATE TABLE IF NOT EXISTS credit_import_rows(id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES credit_cards(account_id),statement_id INTEGER NOT NULL REFERENCES credit_statements(id),row_key TEXT NOT NULL,transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id),UNIQUE(account_id,row_key));
+        CREATE TABLE IF NOT EXISTS income_rules(id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(id),created_by INTEGER NOT NULL REFERENCES users(id),name TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),frequency TEXT NOT NULL CHECK(frequency IN ('weekly','fortnightly','semimonthly','monthly')),start_date TEXT NOT NULL,end_date TEXT,scope TEXT NOT NULL CHECK(scope IN ('personal','shared')));
+        CREATE TABLE IF NOT EXISTS bank_import_rows(account_id INTEGER NOT NULL REFERENCES accounts(id),source_hash TEXT NOT NULL,row_index INTEGER NOT NULL,transaction_id INTEGER NOT NULL REFERENCES transactions(id),PRIMARY KEY(account_id,source_hash,row_index));
         CREATE TABLE IF NOT EXISTS edit_history(id INTEGER PRIMARY KEY,actor INTEGER NOT NULL REFERENCES users(id),event TEXT NOT NULL,ref_id INTEGER NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         """)
         for r in c.execute("""SELECT p.transaction_id,p.rule_id,p.due_date,r.name,r.amount,r.category,r.account_id,r.variable,r.frequency,r.reminder_days
             FROM recurring_payments p JOIN recurring r ON r.id=p.rule_id LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id WHERE s.transaction_id IS NULL""").fetchall():
             details={k:r[k] for k in ("name","amount","category","account_id","variable","frequency","reminder_days")}
             c.execute("INSERT INTO recurring_paid_snapshot VALUES(?,?,?,?,?)",(r["transaction_id"],r["rule_id"],r["due_date"],r["due_date"],json.dumps(details,ensure_ascii=False)))
-        c.execute("PRAGMA user_version=6")
+        c.execute("PRAGMA user_version=7")
         c.execute("COMMIT")
 initialize()
 
@@ -250,6 +252,7 @@ def account_rule_refs(c,id):
         AND (r.account_id=? OR EXISTS(SELECT 1 FROM recurring_overrides o WHERE o.rule_id=r.id AND o.account_id=?)) ORDER BY r.id""",(id,id)).fetchall()
 
 def account_can_delete(c,id):
+    if c.execute("SELECT 1 FROM income_rules WHERE account_id=? UNION ALL SELECT 1 FROM bank_import_rows WHERE account_id=?",(id,id)).fetchone():return False
     if c.execute("SELECT 1 FROM credit_statements WHERE account_id=? UNION ALL SELECT 1 FROM credit_plans WHERE account_id=?",(id,id)).fetchone():return False
     if c.execute("""SELECT 1 FROM transactions WHERE account_id=? OR target_id=? UNION ALL
         SELECT 1 FROM account_adjustments WHERE account_id=? UNION ALL SELECT 1 FROM recurring WHERE account_id=? UNION ALL
@@ -309,6 +312,7 @@ def void_movement(id:int,request:Request):
         if not cur.rowcount:error("Movimiento no disponible",404)
         c.execute("DELETE FROM credit_payment_links WHERE transaction_id=?",(id,))
         c.execute("DELETE FROM credit_import_rows WHERE transaction_id=?",(id,))
+        c.execute("DELETE FROM bank_import_rows WHERE transaction_id=?",(id,))
         link=c.execute("SELECT * FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
         if link:record_edit(c,u["id"],"unlink_voided_payment",id,dict(link),{})
         c.execute("DELETE FROM recurring_payments WHERE transaction_id=?",(id,))
@@ -1009,6 +1013,7 @@ def account_state(id:int,d:dict,request:Request):
         if action=="archive":
             if a["archived"]:error("La cuenta ya está archivada.",409)
             if a["kind"]=="credito" and (account_balance(c,id)["balance"]!=0 or c.execute("SELECT 1 FROM credit_plans WHERE account_id=? AND billed<installments",(id,)).fetchone()):error("Liquida el saldo y completa las mensualidades antes de archivar la tarjeta.",409)
+            if c.execute("SELECT 1 FROM income_rules WHERE account_id=? AND (end_date IS NULL OR end_date>=?)",(id,date.today().isoformat())).fetchone():error("Finaliza antes sus ingresos programados.",409)
             if account_rule_refs(c,id):error("Reasigna o archiva primero sus gastos recurrentes asociados.",409)
             archived=1
         elif action=="restore":
@@ -1045,7 +1050,7 @@ def edit_movement(id:int,d:dict,request:Request):
         old=c.execute("SELECT * FROM transactions WHERE id=? AND created_by=? AND voided=0",(id,uid)).fetchone()
         if not old:error("Movimiento no disponible",404)
         t=check_transaction(c,d,uid,old=old)
-        if c.execute("SELECT 1 FROM credit_payment_links WHERE transaction_id=? UNION ALL SELECT 1 FROM credit_import_rows WHERE transaction_id=?",(id,id)).fetchone() and any(t[k]!=old[k] for k in ("date","kind","amount","account_id","target_id","scope")):error("Movimiento vinculado a un estado de cuenta. Desvincula el abono o anula y vuelve a importar el cargo para corregir sus datos financieros.",409)
+        if c.execute("SELECT 1 FROM credit_payment_links WHERE transaction_id=? UNION ALL SELECT 1 FROM credit_import_rows WHERE transaction_id=? UNION ALL SELECT 1 FROM bank_import_rows WHERE transaction_id=?",(id,id,id)).fetchone() and any(t[k]!=old[k] for k in ("date","kind","amount","account_id","target_id","scope")):error("Movimiento vinculado a un estado de cuenta. Desvincula el abono o anula y vuelve a importar el cargo para corregir sus datos financieros.",409)
         linked=c.execute("SELECT 1 FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
         if linked and (t["kind"]!="expense" or t["scope"]!=old["scope"] or t["date"]>date.today().isoformat()):error("El pago vinculado debe seguir siendo un gasto del mismo ámbito y fecha no futura.")
         key=("account_id","date","kind","amount","target_id")
@@ -1058,3 +1063,6 @@ def edit_movement(id:int,d:dict,request:Request):
 # Credit account endpoints share the existing transaction ledger.
 from credit import register_credit
 credit_overview=register_credit(APP, globals())
+
+from daily import register_daily
+register_daily(APP, globals())
