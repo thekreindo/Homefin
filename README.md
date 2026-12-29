@@ -1,4 +1,4 @@
-# Homefin · Hogar Local v0.5
+# Homefin · Hogar Local v0.5.1
 
 Aplicación local de finanzas personales y del hogar para Windows 11.
 
@@ -53,3 +53,6 @@ Si actualizas desde v0.1, v0.2, v0.2.1, v0.2.2, v0.3 o v0.4, sigue primero las i
 Se conservan los perfiles, privacidad individual, aportaciones proporcionales, cartuchos visuales y funciones de versiones anteriores. No expongas el servidor a Internet. La base de datos local, CSV reales y respaldos no deben subirse al repositorio.
 
 Estado de verificación: 35 pruebas automatizadas aprobadas; la prueba visual completa y el arranque real en Windows 11 siguen pendientes.
+
+## Corrección v0.5.1: Pareja
+La vista muestra gasto común real aun sin presupuesto, distingue actividad de aportaciones y enlaza al ámbito Hogar. Permite reclasificar compras importadas sin duplicar operaciones ni cambiar saldos. No requiere migración adicional.

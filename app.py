@@ -1,4 +1,4 @@
-"""Hogar Local v0.5. Local-only HTTP application. Never expose to the Internet."""
+"""Hogar Local v0.5.1. Local-only HTTP application. Never expose to the Internet."""
 from __future__ import annotations
 import csv, hashlib, hmac, io, json, os, re, secrets, sqlite3, time
 from datetime import date, datetime, timedelta
@@ -1050,7 +1050,11 @@ def edit_movement(id:int,d:dict,request:Request):
         old=c.execute("SELECT * FROM transactions WHERE id=? AND created_by=? AND voided=0",(id,uid)).fetchone()
         if not old:error("Movimiento no disponible",404)
         t=check_transaction(c,d,uid,old=old)
-        if c.execute("SELECT 1 FROM credit_payment_links WHERE transaction_id=? UNION ALL SELECT 1 FROM credit_import_rows WHERE transaction_id=? UNION ALL SELECT 1 FROM bank_import_rows WHERE transaction_id=?",(id,id,id)).fetchone() and any(t[k]!=old[k] for k in ("date","kind","amount","account_id","target_id","scope")):error("Movimiento vinculado a un estado de cuenta. Desvincula el abono o anula y vuelve a importar el cargo para corregir sus datos financieros.",409)
+        if c.execute("SELECT 1 FROM credit_payment_links WHERE transaction_id=? UNION ALL SELECT 1 FROM credit_import_rows WHERE transaction_id=? UNION ALL SELECT 1 FROM bank_import_rows WHERE transaction_id=?",(id,id,id)).fetchone():
+            # Reclassifying a purchase does not change its bank identity, amount or balance.
+            fields=("date","kind","amount","account_id","target_id")
+            if any(t[k]!=old[k] for k in fields) or (t["scope"]!=old["scope"] and old["kind"]!="expense" and not (old["kind"]=="income" and c.execute("SELECT 1 FROM accounts WHERE id=? AND kind='credito'",(old["account_id"],)).fetchone())):
+                error("Movimiento vinculado a un estado de cuenta. Se puede cambiar el ámbito de una compra o devolución de tarjeta, sin alterar sus datos financieros.",409)
         linked=c.execute("SELECT 1 FROM recurring_payments WHERE transaction_id=?",(id,)).fetchone()
         if linked and (t["kind"]!="expense" or t["scope"]!=old["scope"] or t["date"]>date.today().isoformat()):error("El pago vinculado debe seguir siendo un gasto del mismo ámbito y fecha no futura.")
         key=("account_id","date","kind","amount","target_id")

@@ -10,7 +10,7 @@ function pairItemActions(item){return '<div class="plan-actions">'+pairButton("E
 function pairUser(u){
     const ratio=u.ratio===null?"Sin proporción":(u.ratio*100).toFixed(1)+"%";
     const p=u.planned_target,progress=p>0?Math.max(0,Math.min(100,u.contribution/p*100)):0;
-    const mark=u.pending===null?"":u.pending>0?"Falta "+mx(u.pending):u.excess>0?"Excedente "+mx(u.excess):"Objetivo cubierto";
+    const mark=u.pending===null?"":!p?"Sin objetivo planificado":u.pending>0?"Falta "+mx(u.pending):u.excess>0?"Excedente "+mx(u.excess):"Objetivo cubierto";
     return '<div class="pair-person">'+
         '<div class="pair-person-heading"><h3>'+esc(u.name)+'</h3><span class="tag">'+ratio+'</span></div>'+
         '<small>Sueldo neto usado en el plan · '+mx(u.salary)+'</small>'+
@@ -26,6 +26,10 @@ function pairView(d){
     const hero=card("span8 hero",'<small>Objetivo de financiación · '+esc(pairMonthLabel(d.month))+'</small><h2>'+mx(p.funding)+'</h2>'+
         '<div class="pair-hero-progress"><div class="progress"><i style="width:'+progress+'%"></i></div><small>'+ (p.funding>0?Math.round(d.total/p.funding*100)+"% financiado":"Sin objetivo todavía")+'</small></div>'+
         '<div class="hero-foot"><div><small>Aportado entre ambos</small><strong>'+mx(d.total)+'</strong></div><div><small>Faltante del hogar</small><strong>'+mx(missing)+'</strong></div></div>');
+    const activity=card("span12",head("Actividad real del hogar",go("movimientos","Ver movimientos del hogar","shared"))+
+        '<div class="planning-metrics">'+pairValue("Gasto común neto del mes",p.actual_expense)+pairValue("Gastos recurrentes registrados",p.recurring_spent)+pairValue("Gasto variable neto",p.variable_spent)+'</div>'+
+        (!p.recurring.length&&!p.items.length&&!p.actual_expense&&!d.total?'<p class="notice">No hay actividad neta ni un plan para este mes. Revisa la fecha y clasifica los gastos comunes como Hogar, aunque los pagues desde una cuenta personal.</p>':"")+
+        '<div class="plan-actions">'+go("movimientos","Revisar mis movimientos personales","personal")+go("recurrentes","Configurar recurrentes del hogar","shared")+go("cuentas","Ver cuentas del hogar","shared")+'</div><p class="definition">Los movimientos personales no se muestran a tu pareja. Puedes editar el ámbito de tus compras existentes sin registrarlas otra vez. Solo se cuentan gastos reales del mes seleccionado.</p>');
     const breakdown=card("span4 pair-breakdown",head("Necesidades del mes")+
         pairLine("Gastos recurrentes",p.recurring_total)+pairLine("Presupuestos variables",p.budget_total)+pairLine("Ahorro planificado",p.saving_total)+
         '<div class="pair-subtotal">'+pairLine("Total previsto",p.gross)+'</div>'+
@@ -40,7 +44,7 @@ function pairView(d){
             const a=us.reduce((n,u)=>n+u.halves[i].contribution,0);
             return [i===0?"1–15":"16–fin de mes",mx(p.halves[i]),...us.map(u=>pairMoney(u.halves[i].target)+' / '+mx(u.halves[i].contribution)+'<small>'+(u.halves[i].pending===null?"Sin calcular":"Pendiente: "+mx(u.halves[i].pending))+'</small>'),mx(Math.max(0,p.halves[i]-a))];
         }))+'<p class="definition">Los recurrentes se asignan a su fecha de vencimiento; presupuestos y ahorro se dividen en dos. Los fondos previos se aplican primero a la primera quincena. Las aportaciones se asignan por fecha real.</p>');
-    const rec=card("span12",head("Recurrentes del hogar",go("recurrentes","Administrar"))+
+    const rec=card("span12",head("Recurrentes del hogar",go("recurrentes","Administrar","shared"))+
         (p.recurring.length?pairTable(["Vencimiento","Compromiso","Previsto","Estado","Pago real"],p.recurring.map(x=>[esc(x.effective_date),esc(x.name)+(x.variable?' <small>Estimado</small>':''),mx(x.amount),x.prepaid?"Anticipado en otro mes":esc(states[x.status]||x.status),x.paid_amount!==null?mx(x.paid_amount)+'<small>'+esc(x.paid_date)+'</small>':"—"])):'<p class="empty-card">No hay vencimientos compartidos para este mes. Crea tus gastos recurrentes en el ámbito Hogar.</p>')+
         '<div class="pair-subtotal">'+pairLine("Importe previsto de vencimientos",p.recurring_total)+pairLine("Pagado de estos vencimientos",p.recurring_paid_due)+'</div>'+
         (p.overdue_previous?'<p class="notice">Atrasos de meses anteriores: '+mx(p.overdue_previous)+'. Se muestran aparte y no forman parte del objetivo del mes; consúltalos en Calendario.</p>':'')+
@@ -62,7 +66,7 @@ function pairView(d){
         pairTable(["Mes",...us.map(u=>u.name),"Total"],[...d.history].reverse().map(h=>[pairButton(pairMonthLabel(h.month),"month",'data-month="'+h.month+'"'),...h.contributions.map(mx),mx(h.total)]))+
         '<p class="definition">Consulta un mes para ver su propio plan y aportaciones. Los totales se recalculan a partir de movimientos vigentes y correcciones.</p>');
     return '<div class="dashboardbar"><span class="muted">Plan compartido · MXN</span>'+(!p.items.length&&d.month>"2000-01"?pairButton("Copiar presupuestos y metas del mes anterior","copy"):"")+'</div>'+
-        '<div class="grid">'+hero+breakdown+persons+halves+rec+budget+savings+creditOverviewBox(d.credit)+creditReference+compensation+history+'</div>';
+        '<div class="grid">'+activity+hero+breakdown+persons+halves+rec+budget+savings+creditOverviewBox(d.credit)+creditReference+compensation+history+'</div>';
 }
 
 function bindPair(){

@@ -9,7 +9,7 @@ function creditOverviewBox(d){
     const due=d.due.map(s=>[esc(s.name),esc(s.due_date),mx(s.no_interest),mx(s.paid),mx(s.pending),esc(creditStatus[s.status])]);
     const old=d.overdue.map(s=>[esc(s.name),esc(s.due_date),mx(s.no_interest),mx(s.paid),mx(s.pending),"Vencido"]);
     const expected=d.estimates.map(s=>[esc(s.card_name)+" · "+esc(s.name),esc(s.date),s.number+"/"+s.total,mx(s.amount),s.covered_by_statement?"Incluido en el corte; no sumar":"Estimado"]);
-    return card("span12",head("Tarjetas · compromisos de pago",go("tarjetas","Ver tarjetas"))+
+    return card("span12",head("Tarjetas · compromisos de pago",go("tarjetas","Ver tarjetas",page==="pareja"?"shared":scope))+
         '<div class="planning-metrics"><div><small>Deuda facturada registrada</small><strong>'+mx(d.debt)+'</strong></div><div><small>Pago para no generar intereses pendiente del mes</small><strong>'+mx(d.pending)+'</strong></div><div><small>Mensualidades estimadas sin corte</small><strong>'+mx(d.estimated)+'</strong></div></div>'+
         (due.length||old.length?creditTable(["Tarjeta","Fecha límite","Objetivo de pago","Abonos vinculados","Pendiente","Estado"],due.concat(old)):'<p class="muted">No hay estados de cuenta con vencimiento en este mes.</p>')+
         (expected.length?creditTable(["Compra","Fecha estimada","Mensualidad","Importe","Referencia"],expected):"")+

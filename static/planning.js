@@ -154,6 +154,7 @@ async function editMovement(id){
             select("kind","Tipo",r.linked?[["expense","Gasto"]]:[["expense","Gasto"],["income","Ingreso"],["transfer","Transferencia"]],r.kind)+
             select("account_id","Cuenta de origen",accountOpts(r.account_id),r.account_id)+select("target_id","Cuenta destino",accountOpts(r.target_id),r.target_id??"")+
             select("scope","Ámbito",r.linked?[[r.scope,scopeLabel[r.scope]]]:Object.entries(scopeLabel),r.scope)+
+            (!r.linked?'<p class="definition">Hogar comparte este movimiento con tu pareja; Personal conserva su privacidad. No modifica el saldo.</p>':'')+
             field("date","Fecha real","date",r.date,"required"+(r.linked?" max="+today():""))+field("amount","Importe (MXN)","number",r.amount/100,"required min=0.01 step=0.01")+
             field("category","Categoría","text",r.category,"required maxlength=70")+field("description","Descripción","text",r.description,"maxlength=200")+
             '<label class="checkrow"><input id="editDuplicate" type="checkbox"> Confirmar si realmente es distinto de otro movimiento coincidente</label></form>',

@@ -1,4 +1,4 @@
-# Hogar Local · v0.5
+# Hogar Local · v0.5.1
 Versión funcional experimental, para uso en **la misma PC con Windows 11**. Sin servidor externo, sin Docker, sin conexión bancaria, sin servicios de IA. No requiere pago mensual por software; PC y electricidad ya existentes no se contabilizan.
 
 ## Actualizar desde v0.1, v0.2, v0.2.1, v0.2.2, v0.3 o v0.4 (sin perder tus datos)

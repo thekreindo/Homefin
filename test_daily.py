@@ -86,6 +86,24 @@ class DailyTests(unittest.TestCase):
         linked=self.ok(self.a.post('/api/daily/debit/commit',json=data|{'choices':[{'index':1,'mode':'link','transaction_id':tid}]}))
         self.assertEqual(linked['linked'],1);self.assertEqual(self.balance(self.a,self.aa),1010000)
         self.assertEqual(self.b.post('/api/daily/debit/preview',json=data).status_code,404)
+    def test_imported_expense_can_move_to_household_without_duplicate(self):
+        data={'account_id':self.aa,'pdf':base64.b64encode(synthetic_debit()).decode()}
+        choices=[{'index':0,'mode':'expense','scope':'personal','category':'Otros'}]
+        self.ok(self.a.post('/api/daily/debit/commit',json=data|{'choices':choices}))
+        row=self.ok(self.a.get('/api/movements',params={'scope':'personal','month':self.month}))[0]
+        tid=row['id']; url=f'/api/movements/{tid}'
+        old=self.ok(self.a.get(url)); payload=old|{'amount':str(old['amount']/100),'scope':'shared'}
+        self.assertEqual(self.b.put(url,json=payload).status_code,404)
+        self.ok(self.a.put(url,json=payload))
+        pair=self.ok(self.b.get('/api/pair',params={'month':self.month}))
+        self.assertEqual(pair['plan']['actual_expense'],20000)
+        self.assertEqual(pair['total'],20000)
+        self.assertEqual(self.balance(self.a,self.aa),980000)
+        self.assertEqual(self.ok(self.a.post('/api/daily/debit/commit',json=data|{'choices':choices}))['imported'],0)
+        self.assertEqual(self.a.put(url,json=payload|{'amount':'300'}).status_code,409)
+        self.ok(self.a.put(url,json=payload|{'scope':'personal'}))
+        self.assertEqual(self.ok(self.b.get('/api/pair',params={'month':self.month}))['total'],0)
+
     def test_bbva_credit_layout_and_final_installment(self):
         r=read_document(synthetic_credit(),'credit')
         self.assertEqual(r['fields']['due_date'],'2027-01-11')

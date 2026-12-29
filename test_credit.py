@@ -115,6 +115,22 @@ class CreditTests(unittest.TestCase):
         self.assertEqual(self.a.delete(f'/api/credit/statements/{sid}').status_code,409)
         self.assertEqual(self.a.post(f'/api/accounts/{id}/state',json={'action':'archive'}).status_code,409)
         self.assertEqual(self.a.post(f'/api/import/preview',json={'account_id':id,'scope':'shared','csv':'date,kind,amount,description,category\n'}).status_code,400)
+    def test_private_import_scope_can_be_corrected_without_duplicate(self):
+        card=self.card(scope='personal');sid=self.statement(card)
+        csv='date,type,amount,description,category,scope\n'+f'{self.day},charge,200,Compra,Otros,personal\n'
+        url=f'/api/credit/statements/{sid}/import/commit'
+        self.ok(self.a.post(url,json={'csv':csv,'selected':[0]}))
+        row=self.ok(self.a.get('/api/movements',params={'scope':'personal','month':self.month}))[0]
+        path=f"/api/movements/{row['id']}"
+        old=self.ok(self.a.get(path))
+        self.ok(self.a.put(path,json=old|{'scope':'shared','amount':'200'}))
+        pair=self.ok(self.b.get('/api/pair',params={'month':self.month}))
+        self.assertEqual(pair['total'],20000)
+        self.assertEqual(pair['plan']['actual_expense'],20000)
+        self.assertEqual(pair['credit']['cards'],[])
+        self.assertEqual(self.balance(self.a,card),-120000)
+        self.assertEqual(self.ok(self.a.post(url,json={'csv':csv,'selected':[0]}))['imported'],0)
+
     def test_access_guards_and_edit_delete(self):
         id=self.card(opening='0')
         self.assertEqual(self.anon.get('/api/credit').status_code,401)

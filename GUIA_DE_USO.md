@@ -1,4 +1,4 @@
-# Hogar Local v0.5 · Guía de primer uso y uso diario
+# Hogar Local v0.5.1 · Guía de primer uso y uso diario
 
 ## Antes de empezar
 Si ya utilizas v0.1, v0.2, v0.2.1, v0.2.2, v0.3 o v0.4, sigue primero **Actualizar desde v0.1, v0.2, v0.2.1, v0.2.2, v0.3 o v0.4** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
@@ -111,3 +111,9 @@ La detección PDF orientada a BBVA y Banamex requiere revisión (el formato obse
 
 ## Respaldo
 Ejecuta Crear_Respaldo.bat; conserva la copia en un lugar privado. Lee LEEME.md para restauración, requisitos, CSV y limitaciones. Las notificaciones aparecen solo al consultar Hogar Local. OCR, préstamos y seguimiento de ahorro acumulado aún están pendientes.
+
+## Si Pareja aparece en cero
+- Selecciona el mes correcto. La actividad real muestra el gasto común neto, incluso sin presupuesto.
+- Desde Pareja, revisa los movimientos del hogar. Para corregir una compra existente, abre «Revisar mis movimientos personales», elige Editar, cambia Ámbito a Hogar y guarda. También funciona en compras importadas sin alterar su conciliación.
+- Usa presupuestos, metas y recurrentes del hogar para calcular el objetivo de financiación. Los pagos desde cuentas comunes no vuelven a contar como aportaciones.
+- No conviertas ingresos o gastos privados automáticamente; solo comparte los movimientos que corresponden al hogar.
