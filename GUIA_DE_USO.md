@@ -1,7 +1,7 @@
-# Hogar Local v0.2.2 · Guía de primer uso y uso diario
+# Hogar Local v0.3 · Guía de primer uso y uso diario
 
 ## Antes de empezar
-Si ya utilizas v0.1, v0.2 o v0.2.1, sigue primero **Actualizar desde v0.1, v0.2 o v0.2.1** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
+Si ya utilizas v0.1, v0.2, v0.2.1 o v0.2.2, sigue primero **Actualizar desde v0.1, v0.2, v0.2.1 o v0.2.2** en LEEME.md. Así conservarás tus datos y tendrás respaldo automático previo a la migración. Si es tu primer uso, instala Python, extrae el ZIP, ejecuta Iniciar_Hogar.bat y entra en http://127.0.0.1:8765. Crea los dos perfiles con sueldos netos **mensuales** y contraseñas diferentes.
 
 Practica con información ficticia antes de registrar datos reales. No publiques el servidor ni compartas la base de datos; el administrador de Windows puede leerla.
 
@@ -62,11 +62,25 @@ En Movimientos ahora también puedes editar gastos, ingresos y transferencias or
 - Si creaste por error una cuenta sin ningún movimiento ni compromiso, **Más acciones → Eliminar definitivamente**. Antes de confirmar, revisa que es la cuenta correcta y que su saldo debe dejar de contarse.
 - Si ya tiene historial, usa **Archivar cuenta**. Reasigna o archiva sus reglas recurrentes primero; se conserva el saldo en el total registrado, aunque ya no participará en nuevos movimientos ni en la comparación de saldo activo con compromisos. Puedes **Restaurar** cuando vuelvas a necesitarla.
 
+## Planificar las finanzas en pareja
+
+1. Entra a **Pareja** y selecciona el mes que deseas planificar. Los recurrentes de ámbito Hogar aparecen automáticamente por vencimiento.
+2. En **Presupuestos variables**, pulsa **+ Presupuesto** y crea categorías como Alimentación o Transporte. Usa los mismos nombres que en Movimientos y no incluyas facturas ya previstas como recurrentes.
+3. En **Metas de ahorro compartido del mes**, pulsa **+ Meta** y fija reservas mensuales. Puedes editar o quitar presupuestos y metas; no se eliminan los movimientos reales.
+4. Revisa **Necesidades del mes**. Si acuerdan utilizar dinero reservado antes del mes, pulsa **Editar fondos previos**; no incluyas las nuevas aportaciones. Los pagos anticipados de otros meses se descuentan automáticamente.
+5. Revisa **Aportaciones por integrante** y **Plan por quincena**. El primer cambio guarda los sueldos del mes; también puedes pulsar **Fijar proporciones**. Para corregirlos después, cambia tu propio sueldo en Ajustes y pulsa **Actualizar proporciones**.
+6. Cuando transfieras dinero al fondo común o pagues un gasto compartido desde una cuenta personal, registra el movimiento con ámbito Hogar o confirma el pago recurrente. Se actualizará la financiación efectiva de cada integrante. Los pagos desde la cuenta común no se cuentan dos veces.
+7. Consulta el **Equilibrio de aportaciones reales** para ajustar las próximas aportaciones, no como deuda automática. Revisa los meses anteriores en el historial. En un mes sin presupuestos ni metas puedes copiar los del anterior.
+
+Ejemplo ficticio: si el hogar necesita $12,000 y las proporciones son 60% y 40%, los objetivos mensuales serán $7,200 y $4,800. Si ambos no han registrado aportaciones, la financiación real será $0, pero sus objetivos ya serán visibles. Un ingreso por sueldo en una cuenta personal no es por sí solo una aportación.
+
+Los saldos y metas no se modifican al planificar. Los gastos reales pueden exceder el plan, y los atrasos de meses anteriores se muestran aparte. Las metas de ahorro todavía no tienen seguimiento de saldo acumulado ni asignación automática de fondos.
+
 ## Rutina sugerida
 - **Diariamente:** registra los gastos no importados y confirma compromisos pagados. No registres transferencias como gastos.
 - **Semanalmente:** revisa vencidos, importa CSV, comprueba duplicados y compara saldos. Haz un respaldo.
-- **Cada quincena:** revisa el calendario de la siguiente quincena, aparta dinero y realiza las transferencias reales al fondo común.
-- **Mensualmente:** revisa gastos y aportaciones proporcionales en Pareja. La financiación neta proviene de aportaciones y gastos compartidos ya pagados desde cuentas personales; el gasto desde cuenta común no cuenta dos veces. Los sueldos actuales se usan para el cálculo, aún no existe historial salarial ni liquidación automática.
+- **Cada quincena:** revisa el plan de Pareja y el calendario de la siguiente quincena, aparta dinero y realiza las transferencias reales al fondo común.
+- **Mensualmente:** revisa gastos y aportaciones proporcionales en Pareja. La financiación neta proviene de aportaciones y gastos compartidos ya pagados desde cuentas personales; el gasto desde cuenta común no cuenta dos veces. Fija o revisa las proporciones guardadas, prepara el plan del siguiente mes y revisa los gastos no presupuestados. No existe liquidación automática.
 
 ## Respaldo
-Ejecuta Crear_Respaldo.bat; conserva la copia en un lugar privado. Lee LEEME.md para restauración, requisitos, CSV y limitaciones. Las notificaciones aparecen solo al consultar Hogar Local. Tarjetas de crédito, MSI, presupuestos avanzados y metas de ahorro aún están pendientes.
+Ejecuta Crear_Respaldo.bat; conserva la copia en un lugar privado. Lee LEEME.md para restauración, requisitos, CSV y limitaciones. Las notificaciones aparecen solo al consultar Hogar Local. Tarjetas de crédito, MSI, presupuestos avanzados y seguimiento de ahorro acumulado aún están pendientes.

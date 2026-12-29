@@ -1,4 +1,4 @@
-"""Hogar Local v0.2.2. Local-only HTTP application. Never expose to the Internet."""
+"""Hogar Local v0.3. Local-only HTTP application. Never expose to the Internet."""
 from __future__ import annotations
 import csv, hashlib, hmac, io, json, os, re, secrets, sqlite3, time
 from datetime import date, datetime, timedelta
@@ -31,9 +31,9 @@ def conn():
 def initialize():
     with conn() as c:
         version=c.execute("PRAGMA user_version").fetchone()[0]
-        if version>4:raise RuntimeError("La base pertenece a una versión posterior.")
-        if version<4 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
-            dest=DATA/"respaldos"/("antes-v022-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
+        if version>5:raise RuntimeError("La base pertenece a una versión posterior.")
+        if version<5 and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+            dest=DATA/"respaldos"/("antes-v03-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".sqlite3")
             dest.parent.mkdir(parents=True,exist_ok=True)
             with sqlite3.connect(dest) as backup:
                 c.backup(backup)
@@ -58,13 +58,16 @@ def initialize():
         CREATE TABLE IF NOT EXISTS account_control(account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)));
         CREATE TABLE IF NOT EXISTS account_adjustments(id INTEGER PRIMARY KEY,account_id INTEGER NOT NULL REFERENCES accounts(id),actor INTEGER NOT NULL REFERENCES users(id),date TEXT NOT NULL,delta INTEGER NOT NULL CHECK(delta!=0),prior_balance INTEGER NOT NULL,target_balance INTEGER NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,CHECK(target_balance=prior_balance+delta));
         CREATE INDEX IF NOT EXISTS ix_account_adjustments ON account_adjustments(account_id,date,id);
+        CREATE TABLE IF NOT EXISTS pair_months(month TEXT PRIMARY KEY,first_user INTEGER NOT NULL REFERENCES users(id),second_user INTEGER NOT NULL REFERENCES users(id),first_salary INTEGER NOT NULL CHECK(first_salary>=0),second_salary INTEGER NOT NULL CHECK(second_salary>=0),prior_funds INTEGER NOT NULL DEFAULT 0 CHECK(prior_funds>=0),updated_by INTEGER NOT NULL REFERENCES users(id),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS pair_plan_items(id INTEGER PRIMARY KEY AUTOINCREMENT,month TEXT NOT NULL REFERENCES pair_months(month),kind TEXT NOT NULL CHECK(kind IN ('budget','saving')),name TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),created_by INTEGER NOT NULL REFERENCES users(id),updated_by INTEGER NOT NULL REFERENCES users(id),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS ix_pair_items_month ON pair_plan_items(month,kind,id);
         CREATE TABLE IF NOT EXISTS edit_history(id INTEGER PRIMARY KEY,actor INTEGER NOT NULL REFERENCES users(id),event TEXT NOT NULL,ref_id INTEGER NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         """)
         for r in c.execute("""SELECT p.transaction_id,p.rule_id,p.due_date,r.name,r.amount,r.category,r.account_id,r.variable,r.frequency,r.reminder_days
             FROM recurring_payments p JOIN recurring r ON r.id=p.rule_id LEFT JOIN recurring_paid_snapshot s ON s.transaction_id=p.transaction_id WHERE s.transaction_id IS NULL""").fetchall():
             details={k:r[k] for k in ("name","amount","category","account_id","variable","frequency","reminder_days")}
             c.execute("INSERT INTO recurring_paid_snapshot VALUES(?,?,?,?,?)",(r["transaction_id"],r["rule_id"],r["due_date"],r["due_date"],json.dumps(details,ensure_ascii=False)))
-        c.execute("PRAGMA user_version=4")
+        c.execute("PRAGMA user_version=5")
         c.execute("COMMIT")
 initialize()
 
@@ -310,25 +313,206 @@ def summary(request:Request,scope:str="shared",month:str="2026-12"):
         adjustments=c.execute("""SELECT COALESCE(SUM(x.delta),0) FROM account_adjustments x JOIN accounts a ON a.id=x.account_id
             WHERE a.scope=? AND (a.scope='shared' OR a.owner=?) AND substr(x.date,1,7)=?""",(scope,u["id"],month)).fetchone()[0]
     return {"planning":plan,"adjustments":adjustments,"archived_balance":sum(a["balance"] for a in ac if a["archived"]),"active_liquid":sum(a["balance"] for a in ac if not a["archived"]),"income":income,"expense":expense,"net":income-expense,"liquid":sum(a["balance"] for a in ac),"categories":sorted(cats.items(),key=lambda x:-x[1]),"accounts":ac,"recent":rows[:5]}
-@APP.get("/api/pair")
-def pair(request:Request,month:str="2026-12"):
-    get_user(request);month_ok(month)
-    with conn() as c:
-        us=[dict(r) for r in c.execute("SELECT id,name,salary FROM users ORDER BY id")]
-        result={u["id"]:0 for u in us}
-        rows=c.execute("""SELECT t.*,a.owner src_owner,a.scope src_scope,b.owner dst_owner,b.scope dst_scope FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN accounts b ON b.id=t.target_id WHERE t.voided=0 AND t.scope='shared' AND substr(t.date,1,7)=?""",(month,)).fetchall()
-        for r in rows:
-            if r["kind"]=="expense" and r["src_scope"]=="personal":result[r["src_owner"]]+=r["amount"]
-            if r["kind"]=="transfer" and r["src_scope"]=="personal" and r["dst_scope"]=="shared":result[r["src_owner"]]+=r["amount"]
-            if r["kind"]=="transfer" and r["src_scope"]=="shared" and r["dst_scope"]=="personal":result[r["dst_owner"]]-=r["amount"]
-        total=sum(result.values());salarysum=sum(u["salary"] for u in us)
-        for u in us:u["contribution"]=result[u["id"]]
-        if salarysum>0 and total>=0:
-            a=(total*us[0]["salary"]+salarysum//2)//salarysum
-            for u,goal in zip(us,[a,total-a]):u.update(target=goal,balance=u["contribution"]-goal)
+# The household plan is intentionally separate from the cash ledger.
+def pair_month(month):
+    first,last=month_bounds(month)
+    return first,last
+
+def shift_month(month,n):
+    y,m=map(int,month.split("-"));k=y*12+m-1+n;y,m=divmod(k,12)
+    return f"{y:04d}-{m+1:02d}"
+
+def pair_users(c):
+    us=[dict(r) for r in c.execute("SELECT id,name,salary FROM users ORDER BY id")]
+    if len(us)!=2:error("Configura los dos perfiles del hogar.",409)
+    return us
+
+def allocate(amount,salaries):
+    total=sum(salaries)
+    if not total:return [None,None]
+    first=(amount*salaries[0]+total//2)//total
+    return [first,amount-first]
+
+def pair_policy(c,month,uid,create=False):
+    row=c.execute("SELECT * FROM pair_months WHERE month=?",(month,)).fetchone()
+    if not row and create:
+        us=pair_users(c)
+        c.execute("INSERT INTO pair_months(month,first_user,second_user,first_salary,second_salary,updated_by) VALUES(?,?,?,?,?,?)",(month,us[0]["id"],us[1]["id"],us[0]["salary"],us[1]["salary"],uid))
+        row=c.execute("SELECT * FROM pair_months WHERE month=?",(month,)).fetchone()
+        record_edit(c,uid,"create_pair_policy",0,{"month":month},dict(row))
+    return row
+
+def financing_rows(c,first,last):
+    # No future-dated entries or adjustments. Only genuine shared movements.
+    return c.execute("""SELECT t.date,t.kind,t.amount,t.category,a.owner src_owner,a.scope src_scope,b.owner dst_owner,b.scope dst_scope,
+        CASE WHEN p.transaction_id IS NULL THEN 0 ELSE 1 END recurring
+        FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN accounts b ON b.id=t.target_id
+        LEFT JOIN recurring_payments p ON p.transaction_id=t.id
+        WHERE t.voided=0 AND t.scope='shared' AND t.date BETWEEN ? AND ? AND t.date<=? ORDER BY t.date,t.id""",
+        (first,last,date.today().isoformat())).fetchall()
+
+def financing(rows,ids):
+    result={id:{"transfers":0,"direct":0,"refunds":0,"halves":[0,0]} for id in ids}
+    for r in rows:
+        id=None;kind=None;amount=r["amount"]
+        if r["kind"]=="expense" and r["src_scope"]=="personal":id=r["src_owner"];kind="direct"
+        elif r["kind"]=="transfer" and r["src_scope"]=="personal" and r["dst_scope"]=="shared":id=r["src_owner"];kind="transfers"
+        elif r["kind"]=="transfer" and r["src_scope"]=="shared" and r["dst_scope"]=="personal":id=r["dst_owner"];kind="refunds"
+        if id in result:
+            result[id][kind]+=amount
+            result[id]["halves"][0 if int(r["date"][8:10])<=15 else 1]+=(-amount if kind=="refunds" else amount)
+    for d in result.values():d["total"]=d["transfers"]+d["direct"]-d["refunds"]
+    return result
+
+def build_pair(c,uid,month):
+    first,last=pair_month(month);us=pair_users(c);ids=[u["id"] for u in us]
+    # GET never locks in salaries or writes a plan. A saved plan fixes the month's policy.
+    policy=pair_policy(c,month,uid)
+    salaries=[policy["first_salary"],policy["second_salary"]] if policy else [u["salary"] for u in us]
+    sumsalary=sum(salaries)
+    rows=financing_rows(c,first.isoformat(),last.isoformat())
+    actual=financing(rows,ids);total=sum(x["total"] for x in actual.values())
+    retrospective=allocate(total,salaries) if total>=0 else [None,None]
+    # Actual expenses by date, excluding linked recurring payments from variable budgets.
+    variable={};recurring_spent=0
+    for r in rows:
+        if r["kind"]!="expense":continue
+        if r["recurring"]:recurring_spent+=r["amount"];continue
+        key=r["category"].strip().casefold()
+        entry=variable.setdefault(key,{"category":r["category"],"amount":0});entry["amount"]+=r["amount"]
+    items=[dict(x) for x in c.execute("SELECT id,kind,name,amount FROM pair_plan_items WHERE month=? ORDER BY kind,id",(month,))]
+    budgets=[];savings=[];budget_keys=set();cumulative=0;prev=[0,0]
+    for x in items:
+        if x["kind"]=="budget":
+            key=x["name"].strip().casefold();budget_keys.add(key);spent=variable.get(key,{}).get("amount",0)
+            budgets.append(x|{"spent":spent,"remaining":x["amount"]-spent})
         else:
-            for u in us:u.update(target=None,balance=None)
-    return {"users":us,"total":total,"policy":"Financiación neta registrada del periodo; usa los sueldos mensuales actuales. No es un presupuesto ni historial de políticas."}
+            cumulative+=x["amount"];current=allocate(cumulative,salaries)
+            savings.append(x|{"shares":[current[i]-prev[i] if current[i] is not None else None for i in range(2)]})
+            prev=current
+    unbudgeted=sorted([v for k,v in variable.items() if k not in budget_keys],key=lambda v:v["category"])
+    s=schedule(c,uid,"shared",month)
+    rec=[];rec_halves=[0,0];prepaid_halves=[0,0];paid_due=0
+    for x in s["items"]:
+        if x["status"] not in {"scheduled","due","overdue","paid"}:continue
+        h=0 if int(x["effective_date"][8:10])<=15 else 1
+        rec_halves[h]+=x["amount"]
+        prepaid=x["status"]=="paid" and x["paid_date"]<first.isoformat()
+        if prepaid:prepaid_halves[h]+=x["amount"]
+        if x["status"]=="paid" and x["paid_date"]<=date.today().isoformat():paid_due+=x["paid_amount"]
+        rec.append({k:x.get(k) for k in ("id","due_date","effective_date","name","amount","variable","status","paid_date","paid_amount")}|{"prepaid":prepaid})
+    budget_total=sum(x["amount"] for x in budgets);saving_total=sum(x["amount"] for x in savings)
+    # Split each monthly variable/goal item, rather than just the combined amount.
+    extras=[sum(x["amount"]//2 for x in budgets+savings),sum(x["amount"]-x["amount"]//2 for x in budgets+savings)]
+    gross_halves=[rec_halves[i]+extras[i] for i in range(2)];gross=sum(gross_halves)
+    net_halves=[gross_halves[i]-prepaid_halves[i] for i in range(2)]
+    prior=policy["prior_funds"] if policy else 0
+    # Agreed reserves reduce the first half, then the second. Never infer this from today's shared balance.
+    coverage=min(prior,sum(net_halves));first_coverage=min(coverage,net_halves[0])
+    targets=[net_halves[0]-first_coverage,net_halves[1]-(coverage-first_coverage)]
+    funding=sum(targets);share=allocate(funding,salaries);h1=allocate(targets[0],salaries)
+    for i,u in enumerate(us):
+        details=actual[u["id"]];goal=share[i];now_paid=details["total"];halves=[h1[i],goal-h1[i]] if goal is not None else [None,None]
+        u.update(current_salary=u["salary"],salary=salaries[i],ratio=(salaries[i]/sumsalary if sumsalary else None),
+            contribution=now_paid,transfers=details["transfers"],direct=details["direct"],refunds=details["refunds"],
+            target=retrospective[i],balance=now_paid-retrospective[i] if retrospective[i] is not None else None,
+            planned_target=goal,pending=max(0,goal-now_paid) if goal is not None else None,
+            excess=max(0,now_paid-goal) if goal is not None else None,remaining_salary=salaries[i]-goal if goal is not None else None,
+            halves=[{"target":halves[j],"contribution":details["halves"][j],"pending":max(0,halves[j]-details["halves"][j]) if halves[j] is not None else None} for j in range(2)])
+    history=[]
+    months=[shift_month(month,-i) for i in range(5,-1,-1) if shift_month(month,-i)>="2000-01"]
+    if months:
+        hist=financing_rows(c,months[0]+"-01",last.isoformat());by_month={}
+        for r in hist:by_month.setdefault(r["date"][:7],[]).append(r)
+        for m in months:
+            f=financing(by_month.get(m,[]),ids)
+            history.append({"month":m,"contributions":[f[id]["total"] for id in ids],"total":sum(f[id]["total"] for id in ids)})
+    return {"month":month,"users":us,"total":total,"policy":"Aportaciones netas registradas por fecha real. El objetivo se calcula sobre el plan del mes, sin generar pagos.",
+        "policy_fixed":bool(policy),"policy_updated_at":policy["updated_at"] if policy else None,
+        "plan":{"items":items,"budgets":budgets,"savings":savings,"unbudgeted":unbudgeted,"recurring":rec,
+            "recurring_total":sum(rec_halves),"recurring_paid_due":paid_due,"recurring_spent":recurring_spent,
+            "budget_total":budget_total,"saving_total":saving_total,"variable_spent":sum(v["amount"] for v in variable.values()),
+            "gross":gross,"prepaid":sum(prepaid_halves),"prior_funds":prior,"prior_applied":coverage,"funding":funding,
+            "halves":targets,"overdue_previous":sum(x["amount"] for x in s["overdue"]),
+            "actual_expense":recurring_spent+sum(v["amount"] for v in variable.values())},"history":history}
+
+@APP.get("/api/pair")
+def pair(request:Request,month:str=date.today().isoformat()[:7]):
+    uid=get_user(request)["id"];pair_month(month)
+    with conn() as c:
+        c.execute("BEGIN")
+        return build_pair(c,uid,month)
+
+def pair_item_values(d):
+    kind=d.get("kind");name=text(d.get("name"),70);amount=cents(d.get("amount"),True)
+    if kind not in ("budget","saving"):error("Elige presupuesto o meta de ahorro.")
+    return kind,name,amount
+
+def unique_pair_name(c,month,kind,name,exclude=0):
+    rows=c.execute("SELECT id,name FROM pair_plan_items WHERE month=? AND kind=? AND id!=?",(month,kind,exclude))
+    if any(r["name"].strip().casefold()==name.strip().casefold() for r in rows):error("Ya existe un concepto con ese nombre en el mes.",409)
+
+@APP.post("/api/pair/items")
+def create_pair_item(d:dict,request:Request):
+    uid=get_user(request,True)["id"];month=d.get("month");pair_month(month);kind,name,amount=pair_item_values(d)
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");pair_policy(c,month,uid,True);unique_pair_name(c,month,kind,name)
+        cur=c.execute("INSERT INTO pair_plan_items(month,kind,name,amount,created_by,updated_by) VALUES(?,?,?,?,?,?)",(month,kind,name,amount,uid,uid))
+        record_edit(c,uid,"create_pair_item",cur.lastrowid,{},{"month":month,"kind":kind,"name":name,"amount":amount})
+        return {"id":cur.lastrowid}
+
+@APP.put("/api/pair/items/{id}")
+def edit_pair_item(id:int,d:dict,request:Request):
+    uid=get_user(request,True)["id"];month=d.get("month");pair_month(month);kind,name,amount=pair_item_values(d)
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");old=c.execute("SELECT * FROM pair_plan_items WHERE id=? AND month=?",(id,month)).fetchone()
+        if not old:error("Concepto no disponible en este mes.",404)
+        unique_pair_name(c,month,kind,name,id)
+        c.execute("UPDATE pair_plan_items SET kind=?,name=?,amount=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",(kind,name,amount,uid,id))
+        record_edit(c,uid,"edit_pair_item",id,dict(old),{"month":month,"kind":kind,"name":name,"amount":amount})
+    return {"ok":True}
+
+@APP.delete("/api/pair/items/{id}")
+def delete_pair_item(id:int,month:str,request:Request):
+    uid=get_user(request,True)["id"];pair_month(month)
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");old=c.execute("SELECT * FROM pair_plan_items WHERE id=? AND month=?",(id,month)).fetchone()
+        if not old:error("Concepto no disponible en este mes.",404)
+        record_edit(c,uid,"delete_pair_item",id,dict(old),{});c.execute("DELETE FROM pair_plan_items WHERE id=?",(id,))
+    return {"ok":True}
+
+@APP.put("/api/pair/policy")
+def update_pair_policy(d:dict,request:Request):
+    uid=get_user(request,True)["id"];month=d.get("month");pair_month(month);action=d.get("action")
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE");old=pair_policy(c,month,uid,True)
+        if action=="salaries":
+            us=pair_users(c)
+            c.execute("UPDATE pair_months SET first_salary=?,second_salary=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE month=?",(us[0]["salary"],us[1]["salary"],uid,month))
+        elif action=="prior_funds":
+            n=cents(d.get("prior_funds"))
+            if n<0:error("Los fondos previos no pueden ser negativos.")
+            c.execute("UPDATE pair_months SET prior_funds=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE month=?",(n,uid,month))
+        else:error("Acción inválida.")
+        updated=pair_policy(c,month,uid)
+        record_edit(c,uid,"edit_pair_policy",0,dict(old),dict(updated))
+    return {"ok":True}
+
+@APP.post("/api/pair/copy")
+def copy_pair_plan(d:dict,request:Request):
+    uid=get_user(request,True)["id"];month=d.get("month");pair_month(month)
+    prev=shift_month(month,-1);pair_month(prev)
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT 1 FROM pair_plan_items WHERE month=?",(month,)).fetchone():error("El mes ya tiene conceptos. No se sobrescribirán.",409)
+        rows=c.execute("SELECT kind,name,amount FROM pair_plan_items WHERE month=? ORDER BY id",(prev,)).fetchall()
+        if not rows:error("El mes anterior no tiene presupuestos ni metas para copiar.",409)
+        pair_policy(c,month,uid,True)
+        for r in rows:
+            cur=c.execute("INSERT INTO pair_plan_items(month,kind,name,amount,created_by,updated_by) VALUES(?,?,?,?,?,?)",(month,r["kind"],r["name"],r["amount"],uid,uid))
+            record_edit(c,uid,"copy_pair_item",cur.lastrowid,{"month":prev},dict(r)|{"month":month})
+    return {"ok":True,"count":len(rows)}
+
 def csv_rows(c,d,uid):
     raw=d.get("csv")
     if not isinstance(raw,str) or len(raw.encode())>1_000_000:error("CSV limitado a 1 MB.")

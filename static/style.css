@@ -64,3 +64,28 @@ button.primary{background:var(--accent-fill);border-color:var(--accent-fill);col
 .balance-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:9px;margin:12px 0}
 .balance-preview div{display:grid;gap:3px;min-width:0}
 .balance-preview strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+/* v0.3: financial planning, compatible with all existing palette cartridges. */
+.pair-breakdown{display:flex;flex-direction:column;gap:7px}
+.pair-breakdown button{align-self:flex-start;margin-top:7px}
+.pair-line{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:5px 0;font-size:13px}
+.pair-line span{color:var(--dim);min-width:0}
+.pair-line strong{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.pair-subtotal{border-top:1px solid var(--line);padding-top:7px;margin-top:8px}
+.pair-hero-progress{display:flex;align-items:center;gap:10px;margin:12px 0 18px}
+.pair-hero-progress .progress{flex:1;background:#ffffff35;margin:0}
+.pair-hero-progress .progress i{background:var(--onhero)}
+.pair-people{margin-top:12px}
+.pair-person{border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+.pair-person-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pair-person-heading h3{margin:0}
+.pair-person-heading .tag{font-variant-numeric:tabular-nums}
+.pair-numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0 8px}
+.pair-value{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pair-value strong{font-size:clamp(18px,2.3vw,30px);letter-spacing:-.02em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pair-value small{color:var(--dim)}
+.pair-detail{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.pair-progress-label{font-size:12px;color:var(--dim);margin:6px 0 0}
+.negative{color:var(--danger)}
+.plan-table td small{display:block;color:var(--dim);font-weight:400}
+@media(max-width:540px){.pair-person{padding:14px}.pair-value strong{font-size:19px}.pair-line{font-size:12px}}

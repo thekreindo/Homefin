@@ -1,4 +1,4 @@
-# Homefin · Hogar Local v0.2.2
+# Homefin · Hogar Local v0.3
 
 Aplicación local de finanzas personales y del hogar para Windows 11.
 
@@ -8,13 +8,21 @@ Aplicación local de finanzas personales y del hogar para Windows 11.
 2. Instala Python 3.10 o superior y ejecuta `Iniciar_Hogar.bat`.
 3. Abre http://127.0.0.1:8765 en el navegador. Mantén abierta la consola.
 
-Si actualizas desde v0.1, v0.2 o v0.2.1, sigue primero las instrucciones de migración y respaldo en [LEEME.md](LEEME.md). Al trabajar con un clon, la carpeta de la aplicación es la raíz `Homefin`, donde está `app.py`.
+Si actualizas desde v0.1, v0.2, v0.2.1 o v0.2.2, sigue primero las instrucciones de migración y respaldo en [LEEME.md](LEEME.md). Al trabajar con un clon, la carpeta de la aplicación es la raíz `Homefin`, donde está `app.py`.
 
 ## Documentación
 
 - [Instalación, actualización, respaldo y limitaciones](LEEME.md)
 - [Guía de primer uso y uso diario](GUIA_DE_USO.md)
 - [Resultados y ejecución de pruebas](PRUEBAS.md)
+
+## Novedades v0.3: plan de pareja
+
+- Objetivo de financiación mensual y por quincena, calculado a partir de recurrentes del hogar, presupuestos variables y metas de ahorro.
+- Aportación proporcional por integrante, financiación efectiva, faltantes, excedentes y equilibrio de aportaciones.
+- Presupuestos editables con gasto real por categoría, metas de reserva, fondos previos acordados y copia de planes entre meses.
+- Proporciones salariales guardadas por mes e historial de financiación de seis meses.
+- Migración aditiva con respaldo previo; no se crean pagos ni transferencias automáticos.
 
 ## Novedades v0.2.2
 
@@ -26,4 +34,4 @@ Si actualizas desde v0.1, v0.2 o v0.2.1, sigue primero las instrucciones de migr
 
 Se conservan los perfiles, privacidad individual, aportaciones proporcionales, cartuchos visuales y funciones de versiones anteriores. No expongas el servidor a Internet. La base de datos local, CSV reales y respaldos no deben subirse al repositorio.
 
-Estado de verificación: 17 pruebas automatizadas aprobadas; la prueba visual completa y el arranque real en Windows 11 siguen pendientes.
+Estado de verificación: 22 pruebas automatizadas aprobadas; la prueba visual completa y el arranque real en Windows 11 siguen pendientes.
